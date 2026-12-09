@@ -12,7 +12,7 @@
     body.locked { margin: 0; background: #0d0d0d; color: #f0efec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
     body.locked .lock { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   </style>
-  <link rel="stylesheet" href="css/styles.css?v=202611191739" />
+  <link rel="stylesheet" href="css/styles.css?v=202612092146" />
   <script>
     // Aplicar tema guardado antes de pintar para evitar parpadeo
     try { const t = localStorage.getItem('gfinanzas.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -103,6 +103,7 @@
       <button role="tab" data-tab="resumen">Resumen</button>
       <button role="tab" data-tab="cartera">Cartera</button>
       <button role="tab" data-tab="graficos">Gráficos</button>
+      <button role="tab" data-tab="noticias">Noticias</button>
       <button role="tab" data-tab="operaciones">Operaciones</button>
       <button role="tab" data-tab="fiscal">Ventas</button>
     </nav>
@@ -326,6 +327,35 @@
       </div>
     </section>
 
+    <!-- NOTICIAS (IA) -->
+    <section class="tab-panel" id="tab-noticias">
+      <div class="card">
+        <div class="card-head">
+          <h3>Informe con inteligencia artificial</h3>
+          <span class="muted small">Gemini busca en Google lo último sobre la acción y te lo resume: noticias, qué dicen los analistas, próximos eventos y riesgos.</span>
+        </div>
+        <form id="newsForm" class="news-form" autocomplete="off">
+          <label class="field">Acción (ticker)
+            <input name="ticker" list="newsTickers" placeholder="p. ej. AFRM, NVDA, SAN" required />
+          </label>
+          <label class="field grow">Pregunta adicional (opcional)
+            <input name="extra" placeholder="p. ej. ¿Cómo afectan los tipos de interés?" maxlength="300" />
+          </label>
+          <button class="btn primary" type="submit" id="newsBtn">✨ Generar informe</button>
+          <label class="check small-check"><input type="checkbox" name="withPos" /> Incluir mi posición (acciones y precio medio) para que la tenga en cuenta</label>
+        </form>
+        <datalist id="newsTickers"></datalist>
+        <div id="newsNoKey" class="note hidden">Para usar las noticias, pega tu clave de Gemini en <a href="#datos" data-goto="datos">Ajustes → Inteligencia artificial</a>. Se consigue gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</div>
+      </div>
+      <div class="news-layout">
+        <div id="newsOut"></div>
+        <aside class="card news-hist">
+          <div class="card-head"><h3>Informes anteriores</h3></div>
+          <div id="newsHist"></div>
+        </aside>
+      </div>
+    </section>
+
     <section class="tab-panel" id="tab-fiscal">
       <div class="filters">
         <label class="inline">Año fiscal <select id="fiscalYear"></select></label>
@@ -378,6 +408,16 @@
           <p class="muted small">Google y Yahoo no permiten consultar cotizaciones desde una página web, así que se usa <strong>Finnhub</strong> (gratis). Crea una cuenta en <a href="https://finnhub.io/register" target="_blank" rel="noopener">finnhub.io/register</a>, copia tu <em>API key</em> y pégala aquí. Se guarda solo en este navegador y no se incluye en las copias de seguridad.</p>
           <label class="field wide">Clave de Finnhub (API key)<input type="password" id="quoteKey" placeholder="Pega aquí tu clave" autocomplete="off" /></label>
           <div id="symbolsBox"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Inteligencia artificial (Gemini)</h3></div>
+          <p class="muted small">Para la pestaña Inversiones → Noticias. Crea una clave gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> y pégala aquí. Se guarda cifrada en este navegador, no se incluye en las copias de seguridad y solo se envía a Google al pedir un informe.</p>
+          <label class="field wide">Clave de Gemini (API key)<input type="password" id="geminiKey" placeholder="Pega aquí tu clave" autocomplete="off" /></label>
+          <div class="ai-row">
+            <label class="field">Modelo<select id="geminiModel"></select></label>
+            <button class="btn sm" type="button" id="geminiTest">Comprobar clave</button>
+          </div>
+          <p class="muted small" id="geminiStatus"></p>
         </div>
         <div class="card">
           <div class="card-head"><h3>Categorías propias</h3></div>
@@ -545,10 +585,10 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
-  <script src="js/markets.js?v=202611191739"></script>
-  <script src="js/calc.js?v=202611191739"></script>
-  <script src="js/wealth.js?v=202611191739"></script>
-  <script src="js/vault.js?v=202611191739"></script>
-  <script src="js/app.js?v=202611191739"></script>
+  <script src="js/markets.js?v=202612092146"></script>
+  <script src="js/calc.js?v=202612092146"></script>
+  <script src="js/wealth.js?v=202612092146"></script>
+  <script src="js/vault.js?v=202612092146"></script>
+  <script src="js/app.js?v=202612092146"></script>
 </body>
 </html>

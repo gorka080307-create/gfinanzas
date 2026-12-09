@@ -136,6 +136,7 @@
     renderQuoteSettings();
     renderSecuritySettings();
     renderWealth();
+    renderAiSettings();
   }
 
   function renderWarnings() {
@@ -1038,7 +1039,7 @@
   });
 
   // ---------- Eventos generales ----------
-  const INV_TABS = ['resumen', 'cartera', 'graficos', 'operaciones', 'fiscal'];
+  const INV_TABS = ['resumen', 'cartera', 'graficos', 'noticias', 'operaciones', 'fiscal'];
   let lastInvTab = 'resumen';
   function showTab(name) {
     if (name === 'inversiones') name = lastInvTab;
@@ -1054,6 +1055,7 @@
     if (name === 'resumen' && state.ops.length) renderCharts();
     if (name === 'patrimonio') renderWealthCharts();
     if (name === 'graficos') renderChartsTab();
+    if (name === 'noticias') renderNewsTab();
     window.scrollTo({ top: 0 });
   }
   $$('.tabs button, #invSubnav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -1188,6 +1190,7 @@
   $('#exportJson').addEventListener('click', () => {
     const copy = JSON.parse(JSON.stringify(state));
     if (copy.settings.quote) delete copy.settings.quote.key;
+    if (copy.settings.ai) delete copy.settings.ai.key;
     download(`gfinanzas-copia-${today()}.json`, JSON.stringify(copy, null, 2), 'application/json');
   });
   $('#importJson').addEventListener('change', async (e) => {
@@ -1199,8 +1202,10 @@
       if (!Array.isArray(data.ops)) throw new Error('Formato no válido');
       if (!confirm(`Esto sustituirá tus datos actuales por los de la copia (${data.ops.length} operaciones). ¿Continuar?`)) return;
       const keep = state.settings.quote;
+      const keepAi = state.settings.ai;
       state = { ...emptyState(), ...data, settings: { ...emptyState().settings, ...(data.settings || {}) } };
       if (keep && keep.key && !(state.settings.quote && state.settings.quote.key)) state.settings.quote = keep;
+      if (keepAi && keepAi.key && !(state.settings.ai && state.settings.ai.key)) state.settings.ai = keepAi;
       save();
       render();
       toast('Copia restaurada');
@@ -2222,6 +2227,356 @@
     save();
     renderChartsTab(true);
     toast('Símbolo guardado');
+  });
+
+  // =====================================================================
+  //  NOTICIAS CON IA (Gemini + búsqueda de Google)
+  // =====================================================================
+  const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
+  const DEFAULT_MODELS = ['gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite'];
+  const ai = () => state.settings.ai || {};
+  let newsAbort = null;
+  let newsShown = null; // id del informe que se está viendo
+
+  function renderAiSettings() {
+    const keyEl = $('#geminiKey');
+    if (document.activeElement !== keyEl) keyEl.value = ai().key || '';
+    const models = [...new Set([...(ai().models || DEFAULT_MODELS), ai().model].filter(Boolean))];
+    const sel = $('#geminiModel');
+    sel.innerHTML = models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+    sel.value = ai().model || models[0];
+  }
+  $('#geminiKey').addEventListener('change', (e) => {
+    state.settings.ai = { ...ai(), key: e.target.value.trim() };
+    save();
+    $('#geminiStatus').textContent = state.settings.ai.key ? 'Clave guardada. Pulsa «Comprobar clave» para ver los modelos disponibles.' : 'Clave eliminada.';
+    renderNewsTab();
+  });
+  $('#geminiModel').addEventListener('change', (e) => {
+    state.settings.ai = { ...ai(), model: e.target.value };
+    save();
+  });
+  $('#geminiTest').addEventListener('click', async () => {
+    const st = $('#geminiStatus');
+    if (!ai().key) return (st.textContent = 'Primero pega tu clave.');
+    st.textContent = 'Comprobando…';
+    try {
+      const r = await fetch(`${GEMINI_API}/models?pageSize=200`, { headers: { 'x-goog-api-key': ai().key } });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(geminiError(r.status, data));
+      const names = (data.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map((m) => m.name.replace(/^models\//, ''))
+        .filter((n) => /^gemini-/.test(n) && !/(image|tts|audio|live|embedding|robotics|computer)/.test(n))
+        .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+      if (!names.length) throw new Error('La clave funciona, pero no aparece ningún modelo de texto disponible.');
+      const keepModel = names.includes(ai().model) ? ai().model : names.find((n) => /flash$/.test(n) && !/lite/.test(n)) || names[0];
+      state.settings.ai = { ...ai(), models: names, model: keepModel };
+      save();
+      renderAiSettings();
+      st.innerHTML = `<span class="pos">✓ Clave correcta.</span> ${names.length} modelos disponibles; seleccionado <strong>${esc(keepModel)}</strong>.`;
+    } catch (err) {
+      st.innerHTML = `<span class="neg">${esc(err.message)}</span>`;
+    }
+  });
+
+  function geminiError(status, data) {
+    const msg = (data && data.error && data.error.message) || '';
+    if (status === 400 && /API key/i.test(msg)) return 'La clave de Gemini no es válida. Revísala en Ajustes.';
+    if (status === 401 || status === 403) return 'La clave de Gemini no es válida o no tiene permiso. Revísala en Ajustes.';
+    if (status === 404) return 'Ese modelo ya no existe. Pulsa «Comprobar clave» en Ajustes para elegir otro.';
+    if (status === 429) return 'Has llegado al límite gratuito de Gemini por ahora. Espera un poco y vuelve a intentarlo.';
+    if (status >= 500) return 'Los servidores de Gemini están saturados. Prueba de nuevo en un momento.';
+    return msg || `Error ${status} al contactar con Gemini.`;
+  }
+
+  function newsPrompt(ticker, extra, withPos) {
+    const now = new Date();
+    const fecha = now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    let pos = '';
+    if (withPos) {
+      const r = val.rows.find((x) => x.ticker === ticker);
+      if (r) pos = `\nContexto del usuario: tiene ${numFmt(r.qty)} acciones con un precio medio de compra de ${money(r.avg, { precise: true, ccy: r.ccy })}${r.price != null ? ` (último precio que tiene apuntado: ${money(r.price, { precise: true, ccy: r.ccy })})` : ''}. Tenlo en cuenta en la última sección.`;
+      else pos = '\nContexto del usuario: ahora mismo no tiene acciones de este valor.';
+    }
+    return `Hoy es ${fecha}. Eres un analista financiero que escribe en español de España, claro y directo, para un inversor particular joven.
+
+Investiga con la búsqueda de Google la acción con ticker «${ticker}» (si el ticker es ambiguo, elige la empresa más conocida y dilo). Usa SOLO información actual y verificable; indica la fecha de cada dato y no inventes cifras. Si algo no lo encuentras, dilo.${pos}
+
+Escribe el informe en Markdown con exactamente estas secciones:
+
+## Resumen rápido
+Tres o cuatro frases: qué es la empresa, cómo va la acción últimamente (precio aproximado y tendencia, con fecha) y lo más importante que está pasando.
+
+## Últimas noticias
+Entre 5 y 8 puntos, del más reciente al más antiguo, cada uno con su fecha (día y mes) y por qué importa para la acción.
+
+## Qué dicen los analistas
+Consenso de recomendaciones (cuántos dicen comprar / mantener / vender si se sabe), precio objetivo medio y rango, y cambios recientes de recomendación de bancos o casas de análisis con su fecha. Incluye la visión a corto plazo (próximas semanas o meses).
+
+## Próximos eventos a vigilar
+Resultados trimestrales, juntas, lanzamientos, datos macro u otros catalizadores con su fecha si se conoce.
+
+## A favor y en contra
+Una lista de puntos a favor y otra de riesgos.
+
+## Consideraciones para tu decisión
+Qué haría bien en tener en cuenta un inversor ahora mismo (escenarios, niveles o señales a vigilar, horizonte temporal). Sé concreto pero equilibrado.
+${extra ? `\n## Tu pregunta\nResponde a esta pregunta del usuario: «${extra}»\n` : ''}
+Termina con una línea en cursiva recordando que es un resumen automático, que puede contener errores y que no es asesoramiento financiero personalizado.`;
+  }
+
+  // Inserta marcas [n] de las fuentes en el texto según groundingSupports (índices en bytes UTF-8)
+  function addCitations(text, meta) {
+    const sup = (meta && meta.groundingSupports) || [];
+    if (!sup.length) return text;
+    const bytes = new TextEncoder().encode(text);
+    const inserts = sup
+      .filter((s2) => s2.segment && s2.segment.endIndex != null && (s2.groundingChunkIndices || []).length)
+      .map((s2) => ({ at: s2.segment.endIndex, mark: ' ' + [...new Set(s2.groundingChunkIndices)].slice(0, 3).map((i) => `[${i + 1}]`).join('') }))
+      .sort((a, b) => b.at - a.at);
+    let out = bytes;
+    const enc = new TextEncoder();
+    for (const ins of inserts) {
+      if (ins.at > out.length) continue;
+      while (ins.at > 0 && (out[ins.at - 1] === 10 || out[ins.at - 1] === 32)) ins.at--; // la marca va antes del salto de línea
+      const m = enc.encode(ins.mark);
+      const merged = new Uint8Array(out.length + m.length);
+      merged.set(out.subarray(0, ins.at), 0);
+      merged.set(m, ins.at);
+      merged.set(out.subarray(ins.at), ins.at + m.length);
+      out = merged;
+    }
+    return new TextDecoder().decode(out);
+  }
+
+  // Markdown sencillo y seguro (se escapa todo el HTML antes de dar formato)
+  function mdToHtml(md, sources) {
+    const inline = (t) =>
+      esc(t)
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<em>$2</em>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+        .replace(/\[(\d{1,2})\]/g, (m0, n) => {
+          const src = sources[+n - 1];
+          return src ? `<a class="cite" href="${esc(src.uri)}" target="_blank" rel="noopener" title="${esc(src.title)}">${n}</a>` : m0;
+        });
+    const lines = md.replace(/\r/g, '').split('\n');
+    let html = '';
+    let list = null;
+    let para = [];
+    let table = null;
+    const flushPara = () => {
+      if (para.length) html += `<p>${inline(para.join(' '))}</p>`;
+      para = [];
+    };
+    const flushList = () => {
+      if (list) html += `</${list}>`;
+      list = null;
+    };
+    const flushTable = () => {
+      if (!table) return;
+      const [head, ...body] = table.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r));
+      const cells = (r) => r.replace(/^\s*\||\|\s*$/g, '').split('|').map((c) => inline(c.trim()));
+      html += `<div class="table-wrap"><table class="data"><thead><tr>${cells(head).map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${body
+        .map((r) => `<tr>${cells(r).map((c) => `<td>${c}</td>`).join('')}</tr>`)
+        .join('')}</tbody></table></div>`;
+      table = null;
+    };
+    for (const raw of lines) {
+      const line = raw.trimEnd();
+      let m;
+      if (/^\s*\|.*\|\s*$/.test(line)) {
+        flushPara();
+        flushList();
+        (table = table || []).push(line);
+        continue;
+      } else flushTable();
+      if (!line.trim()) {
+        flushPara();
+        flushList();
+      } else if ((m = line.match(/^(#{1,4})\s+(.*)$/))) {
+        flushPara();
+        flushList();
+        const lvl = Math.min(4, m[1].length + 1);
+        html += `<h${lvl}>${inline(m[2])}</h${lvl}>`;
+      } else if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) {
+        flushPara();
+        if (list !== 'ul') {
+          flushList();
+          html += '<ul>';
+          list = 'ul';
+        }
+        html += `<li>${inline(m[1])}</li>`;
+      } else if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) {
+        flushPara();
+        if (list !== 'ol') {
+          flushList();
+          html += '<ol>';
+          list = 'ol';
+        }
+        html += `<li>${inline(m[1])}</li>`;
+      } else if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
+        flushPara();
+        flushList();
+        html += '<hr />';
+      } else {
+        flushList();
+        para.push(line.trim());
+      }
+    }
+    flushPara();
+    flushList();
+    flushTable();
+    return html;
+  }
+
+  async function generateNews(ticker, extra, withPos) {
+    const out = $('#newsOut');
+    const btn = $('#newsBtn');
+    if (newsAbort) newsAbort.abort();
+    newsAbort = new AbortController();
+    const started = Date.now();
+    btn.disabled = true;
+    out.innerHTML = `<div class="card news-loading"><div class="spinner"></div><div><strong>Buscando noticias de ${esc(ticker)}…</strong><br /><span class="muted small" id="newsElapsed">Gemini está buscando en Google y redactando el informe. Suele tardar entre 10 y 40 segundos.</span></div><button class="btn sm" id="newsCancel">Cancelar</button></div>`;
+    const timer = setInterval(() => {
+      const el = $('#newsElapsed');
+      if (el) el.textContent = `Gemini está buscando en Google y redactando el informe… ${Math.round((Date.now() - started) / 1000)} s`;
+    }, 1000);
+    $('#newsCancel').onclick = () => newsAbort && newsAbort.abort();
+    const model = ai().model || DEFAULT_MODELS[0];
+    try {
+      const r = await fetch(`${GEMINI_API}/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        signal: newsAbort.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai().key },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: newsPrompt(ticker, extra, withPos) }] }],
+          tools: [{ google_search: {} }],
+        }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(geminiError(r.status, data));
+      const cand = (data.candidates || [])[0];
+      const raw = cand && cand.content && (cand.content.parts || []).map((p) => p.text || '').join('');
+      if (!raw) throw new Error(cand && cand.finishReason === 'SAFETY' ? 'Gemini no ha querido responder a esta petición.' : 'Gemini no ha devuelto ningún texto. Prueba otra vez.');
+      const meta = cand.groundingMetadata || {};
+      const sources = (meta.groundingChunks || []).map((c) => ({ title: (c.web && c.web.title) || 'Fuente', uri: (c.web && c.web.uri) || '' })).filter((x) => x.uri);
+      const report = {
+        id: uid(),
+        ticker,
+        extra,
+        at: new Date().toISOString(),
+        model,
+        text: addCitations(raw, meta),
+        sources,
+        suggestions: (meta.searchEntryPoint && meta.searchEntryPoint.renderedContent) || '',
+      };
+      state.news = [report, ...(state.news || [])].slice(0, 40);
+      save();
+      newsShown = report.id;
+      newsAbort = null;
+      renderNewsTab();
+      window.scrollTo({ top: $('#newsOut').offsetTop - 80, behavior: 'smooth' });
+    } catch (err) {
+      out.innerHTML =
+        err.name === 'AbortError'
+          ? '<div class="card muted">Informe cancelado.</div>'
+          : `<div class="card"><p class="neg"><strong>No se pudo generar el informe.</strong></p><p>${esc(err.message === 'Failed to fetch' ? 'No hay conexión con Gemini. Comprueba tu internet.' : err.message)}</p></div>`;
+    } finally {
+      clearInterval(timer);
+      btn.disabled = false;
+      newsAbort = null;
+    }
+  }
+
+  function renderNewsTab() {
+    const tickers = [...new Set([...val.rows.map((r) => r.ticker), ...state.ops.map((o) => C.normTicker(o.ticker))])].filter((t) => t !== 'RECOMPENSA');
+    $('#newsTickers').innerHTML = tickers.map((t) => `<option value="${esc(t)}">${esc(pf.names[t] || '')}</option>`).join('');
+    $('#newsNoKey').classList.toggle('hidden', !!ai().key);
+    $('#newsBtn').disabled = !ai().key || !!newsAbort;
+    const list = state.news || [];
+    const fmtAt = (iso) => new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    $('#newsHist').innerHTML = list.length
+      ? list
+          .map(
+            (n) => `<button class="news-item ${n.id === newsShown ? 'active' : ''}" data-news="${n.id}">
+              <strong>${esc(n.ticker)}</strong><span class="muted small">${fmtAt(n.at)}</span>
+              ${n.extra ? `<span class="muted small news-q">${esc(n.extra)}</span>` : ''}
+            </button>`
+          )
+          .join('')
+      : '<p class="muted small">Aquí se guardan tus informes para que puedas volver a leerlos.</p>';
+    if (newsAbort) return; // hay uno generándose
+    const n = list.find((x) => x.id === newsShown);
+    const out = $('#newsOut');
+    if (!n) {
+      out.innerHTML = list.length ? '' : '<div class="card news-empty muted">Escribe una acción arriba y pulsa «Generar informe».</div>';
+      return;
+    }
+    const ageH = (Date.now() - new Date(n.at)) / 3600000;
+    out.innerHTML = `<article class="card news-report">
+      <div class="news-head">
+        <div><h2>${esc(n.ticker)}${pf.names[n.ticker] ? ` <span class="muted">${esc(pf.names[n.ticker])}</span>` : ''}</h2>
+        <span class="muted small">Generado el ${new Date(n.at).toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short' })} con ${esc(n.model)}${ageH > 24 ? ' · <strong>puede estar desactualizado</strong>' : ''}</span></div>
+        <div class="news-actions">
+          <button class="btn sm" data-news-redo="${n.id}">↻ Actualizar</button>
+          <button class="btn sm" data-chart="${esc(n.ticker)}">📈 Gráfico</button>
+          <button class="btn sm" data-news-copy="${n.id}">Copiar</button>
+          <button class="btn sm danger" data-news-del="${n.id}" aria-label="Borrar informe">✕</button>
+        </div>
+      </div>
+      <div class="md">${mdToHtml(n.text, n.sources || [])}</div>
+      ${
+        n.sources && n.sources.length
+          ? `<h4>Fuentes</h4><ol class="news-src">${n.sources.map((x) => `<li><a href="${esc(x.uri)}" target="_blank" rel="noopener">${esc(x.title)}</a></li>`).join('')}</ol>`
+          : ''
+      }
+      ${n.suggestions ? `<iframe class="news-sugg" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Búsquedas de Google" srcdoc="${esc(n.suggestions)}"></iframe>` : ''}
+      <p class="muted small">Texto generado automáticamente por Gemini a partir de búsquedas en Google. Puede contener errores o datos desfasados: comprueba lo importante en las fuentes. No es asesoramiento financiero.</p>
+    </article>`;
+  }
+
+  $('#newsForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const ticker = f.ticker.value.trim().toUpperCase();
+    if (!ticker) return;
+    if (!ai().key) return toast('Primero añade tu clave de Gemini en Ajustes.');
+    generateNews(ticker, f.extra.value.trim(), f.withPos.checked);
+  });
+  $('#newsHist').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-news]');
+    if (!b) return;
+    newsShown = b.dataset.news;
+    renderNewsTab();
+  });
+  $('#newsOut').addEventListener('click', async (e) => {
+    const redo = e.target.closest('[data-news-redo]');
+    const cp = e.target.closest('[data-news-copy]');
+    const del = e.target.closest('[data-news-del]');
+    const find = (id) => (state.news || []).find((x) => x.id === id);
+    if (redo) {
+      const n = find(redo.dataset.newsRedo);
+      if (n) generateNews(n.ticker, n.extra || '', false);
+    }
+    if (cp) {
+      const n = find(cp.dataset.newsCopy);
+      const txt = n.text + (n.sources.length ? '\n\nFuentes:\n' + n.sources.map((x, i) => `[${i + 1}] ${x.title}: ${x.uri}`).join('\n') : '');
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast('Informe copiado');
+      } catch (err) {
+        toast('No se pudo copiar');
+      }
+    }
+    if (del && confirm('¿Borrar este informe?')) {
+      state.news = (state.news || []).filter((x) => x.id !== del.dataset.newsDel);
+      newsShown = null;
+      save();
+      renderNewsTab();
+    }
   });
 
   // ---------- Ajustes: impuestos, seguridad ----------
