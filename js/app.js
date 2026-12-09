@@ -2285,12 +2285,12 @@
     if (status === 400 && /API key/i.test(msg)) return 'La clave de Gemini no es válida. Revísala en Ajustes.';
     if (status === 401 || status === 403) return 'La clave de Gemini no es válida o no tiene permiso. Revísala en Ajustes.';
     if (status === 404) return 'Ese modelo ya no existe. Pulsa «Comprobar clave» en Ajustes para elegir otro.';
-    if (status === 429) return 'Has llegado al límite gratuito de Gemini por ahora. Espera un poco y vuelve a intentarlo.';
+    if (status === 429) return `Google ha rechazado la petición (código 429)${msg ? ': ' + msg : ''}`;
     if (status >= 500) return 'Los servidores de Gemini están saturados. Prueba de nuevo en un momento.';
     return msg || `Error ${status} al contactar con Gemini.`;
   }
 
-  function newsPrompt(ticker, extra, withPos) {
+  function newsPrompt(ticker, extra, withPos, search = true) {
     const now = new Date();
     const fecha = now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     let pos = '';
@@ -2301,7 +2301,7 @@
     }
     return `Hoy es ${fecha}. Eres un analista financiero que escribe en español de España, claro y directo, para un inversor particular joven.
 
-Investiga con la búsqueda de Google la acción con ticker «${ticker}» (si el ticker es ambiguo, elige la empresa más conocida y dilo). Usa SOLO información actual y verificable; indica la fecha de cada dato y no inventes cifras. Si algo no lo encuentras, dilo.${pos}
+${search ? `Investiga con la búsqueda de Google la acción con ticker «${ticker}» (si el ticker es ambiguo, elige la empresa más conocida y dilo). Usa SOLO información actual y verificable; indica la fecha de cada dato y no inventes cifras. Si algo no lo encuentras, dilo.` : `Habla de la acción con ticker «${ticker}» (si el ticker es ambiguo, elige la empresa más conocida y dilo). NO tienes acceso a internet: usa lo que sepas, di al principio en una línea en negrita hasta qué fecha llega tu información y no inventes noticias ni cifras recientes.`}${pos}
 
 Escribe el informe en Markdown con exactamente estas secciones:
 
@@ -2432,43 +2432,79 @@ Termina con una línea en cursiva recordando que es un resumen automático, que 
     return html;
   }
 
-  async function generateNews(ticker, extra, withPos) {
+  // Orden de modelos a probar: el elegido primero y después los demás «flash» (los que suelen tener uso gratuito)
+  function modelsToTry() {
+    const avail = ai().models && ai().models.length ? ai().models : DEFAULT_MODELS;
+    const rank = (m) => (/pro/.test(m) ? 3 : /lite/.test(m) ? 1 : /flash/.test(m) ? 0 : 2) + (/preview|exp/.test(m) ? 0.5 : 0);
+    const rest = avail.filter((m) => m !== ai().model).sort((a, b) => rank(a) - rank(b) || b.localeCompare(a, 'en', { numeric: true }));
+    return [...new Set([ai().model || avail[0], ...rest])].slice(0, 6);
+  }
+  function retryAfter(data) {
+    const d = ((data && data.error && data.error.details) || []).find((x) => /RetryInfo/.test(x['@type'] || ''));
+    const secs = d && parseFloat(d.retryDelay);
+    return secs > 0 ? Math.ceil(secs) : null;
+  }
+
+  async function generateNews(ticker, extra, withPos, opts = {}) {
+    const search = opts.search !== false;
     const out = $('#newsOut');
     const btn = $('#newsBtn');
     if (newsAbort) newsAbort.abort();
     newsAbort = new AbortController();
     const started = Date.now();
     btn.disabled = true;
-    out.innerHTML = `<div class="card news-loading"><div class="spinner"></div><div><strong>Buscando noticias de ${esc(ticker)}…</strong><br /><span class="muted small" id="newsElapsed">Gemini está buscando en Google y redactando el informe. Suele tardar entre 10 y 40 segundos.</span></div><button class="btn sm" id="newsCancel">Cancelar</button></div>`;
+    let current = '';
+    const doing = () => (search ? 'Gemini está buscando en Google y redactando el informe' : 'Gemini está redactando el informe (sin búsqueda)') + (current ? ` con ${current}` : '');
+    out.innerHTML = `<div class="card news-loading"><div class="spinner"></div><div><strong>Preparando el informe de ${esc(ticker)}…</strong><br /><span class="muted small" id="newsElapsed">${doing()}. Suele tardar entre 10 y 40 segundos.</span></div><button class="btn sm" id="newsCancel">Cancelar</button></div>`;
     const timer = setInterval(() => {
       const el = $('#newsElapsed');
-      if (el) el.textContent = `Gemini está buscando en Google y redactando el informe… ${Math.round((Date.now() - started) / 1000)} s`;
+      if (el) el.textContent = `${doing()}… ${Math.round((Date.now() - started) / 1000)} s`;
     }, 1000);
     $('#newsCancel').onclick = () => newsAbort && newsAbort.abort();
-    const model = ai().model || DEFAULT_MODELS[0];
+    const attempts = [];
     try {
-      const r = await fetch(`${GEMINI_API}/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST',
-        signal: newsAbort.signal,
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai().key },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: newsPrompt(ticker, extra, withPos) }] }],
-          tools: [{ google_search: {} }],
-        }),
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(geminiError(r.status, data));
+      let data = null;
+      let used = null;
+      for (const model of modelsToTry()) {
+        current = model;
+        const body = { contents: [{ role: 'user', parts: [{ text: newsPrompt(ticker, extra, withPos, search) }] }] };
+        if (search) body.tools = [{ google_search: {} }];
+        const r = await fetch(`${GEMINI_API}/models/${encodeURIComponent(model)}:generateContent`, {
+          method: 'POST',
+          signal: newsAbort.signal,
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai().key },
+          body: JSON.stringify(body),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok) {
+          data = d;
+          used = model;
+          break;
+        }
+        attempts.push({ model, status: r.status, msg: (d.error && d.error.message) || '', wait: retryAfter(d) });
+        // Clave mala o petición incorrecta: no tiene sentido probar otros modelos
+        if (![429, 404, 500, 503].includes(r.status)) break;
+      }
+      if (!data) throw Object.assign(new Error('fallos'), { attempts });
+
       const cand = (data.candidates || [])[0];
       const raw = cand && cand.content && (cand.content.parts || []).map((p) => p.text || '').join('');
       if (!raw) throw new Error(cand && cand.finishReason === 'SAFETY' ? 'Gemini no ha querido responder a esta petición.' : 'Gemini no ha devuelto ningún texto. Prueba otra vez.');
+      if (used !== ai().model) {
+        state.settings.ai = { ...ai(), model: used }; // se queda con el modelo que funciona
+        renderAiSettings();
+        toast(`Se ha usado ${used}: ${attempts[0] ? attempts[0].model + ' no estaba disponible' : ''}`);
+      }
       const meta = cand.groundingMetadata || {};
       const sources = (meta.groundingChunks || []).map((c) => ({ title: (c.web && c.web.title) || 'Fuente', uri: (c.web && c.web.uri) || '' })).filter((x) => x.uri);
       const report = {
         id: uid(),
         ticker,
         extra,
+        withPos,
+        search,
         at: new Date().toISOString(),
-        model,
+        model: used,
         text: addCitations(raw, meta),
         sources,
         suggestions: (meta.searchEntryPoint && meta.searchEntryPoint.renderedContent) || '',
@@ -2480,15 +2516,40 @@ Termina con una línea en cursiva recordando que es un resumen automático, que 
       renderNewsTab();
       window.scrollTo({ top: $('#newsOut').offsetTop - 80, behavior: 'smooth' });
     } catch (err) {
-      out.innerHTML =
-        err.name === 'AbortError'
-          ? '<div class="card muted">Informe cancelado.</div>'
-          : `<div class="card"><p class="neg"><strong>No se pudo generar el informe.</strong></p><p>${esc(err.message === 'Failed to fetch' ? 'No hay conexión con Gemini. Comprueba tu internet.' : err.message)}</p></div>`;
+      if (err.name === 'AbortError') out.innerHTML = '<div class="card muted">Informe cancelado.</div>';
+      else if (err.attempts) out.innerHTML = newsErrorHtml(err.attempts, search);
+      else out.innerHTML = `<div class="card"><p class="neg"><strong>No se pudo generar el informe.</strong></p><p>${esc(err.message === 'Failed to fetch' ? 'No hay conexión con Gemini. Comprueba tu internet.' : err.message)}</p></div>`;
+      newsRetry = { ticker, extra, withPos };
     } finally {
       clearInterval(timer);
       btn.disabled = false;
       newsAbort = null;
     }
+  }
+  let newsRetry = null;
+
+  function newsErrorHtml(attempts, search) {
+    const first = attempts[0] || {};
+    const all429 = attempts.length && attempts.every((a) => a.status === 429);
+    const wait = Math.max(0, ...attempts.map((a) => a.wait || 0));
+    let explain;
+    if (first.status === 400 || first.status === 401 || first.status === 403) explain = geminiError(first.status, { error: { message: first.msg } });
+    else if (all429 && search)
+      explain = `Google ha rechazado la petición con ${attempts.length === 1 ? 'el modelo' : `los ${attempts.length} modelos que he probado`}. Como tu uso es bajo, lo más probable es que <strong>la búsqueda de Google no esté incluida en el plan gratuito</strong> de esos modelos, o que el modelo no tenga uso gratuito. Abajo tienes la explicación exacta de Google.`;
+    else if (all429) explain = 'Google ha rechazado la petición con todos los modelos probados (código 429). Abajo tienes la explicación exacta de Google.';
+    else explain = 'Gemini ha devuelto un error. Abajo tienes la explicación exacta de Google.';
+    return `<div class="card">
+      <p class="neg"><strong>No se pudo generar el informe.</strong></p>
+      <p>${explain}${wait ? ` Google indica que se puede reintentar en unos ${wait} s.` : ''}</p>
+      <div class="row-gap">
+        <button class="btn" data-news-retry="search">↻ Reintentar</button>
+        ${search && all429 ? '<button class="btn primary" data-news-retry="nosearch">Generar sin búsqueda de Google</button>' : ''}
+      </div>
+      ${search && all429 ? '<p class="muted small">Sin búsqueda, Gemini escribe con lo que ya sabe: no tendrá las noticias de los últimos días y te dirá hasta qué fecha llega su información.</p>' : ''}
+      <details class="news-err"><summary>Respuesta de Google</summary>${attempts
+        .map((a) => `<p><strong>${esc(a.model)}</strong> · código ${a.status}<br /><code>${esc(a.msg || '(sin mensaje)')}</code></p>`)
+        .join('')}</details>
+    </div>`;
   }
 
   function renderNewsTab() {
@@ -2527,6 +2588,7 @@ Termina con una línea en cursiva recordando que es un resumen automático, que 
           <button class="btn sm danger" data-news-del="${n.id}" aria-label="Borrar informe">✕</button>
         </div>
       </div>
+      ${n.search === false ? '<p class="note">⚠ Informe generado <strong>sin búsqueda de Google</strong>: está basado en lo que la IA ya sabía y puede no incluir las noticias más recientes.</p>' : ''}
       <div class="md">${mdToHtml(n.text, n.sources || [])}</div>
       ${
         n.sources && n.sources.length
@@ -2559,8 +2621,10 @@ Termina con una línea en cursiva recordando que es un resumen automático, que 
     const find = (id) => (state.news || []).find((x) => x.id === id);
     if (redo) {
       const n = find(redo.dataset.newsRedo);
-      if (n) generateNews(n.ticker, n.extra || '', false);
+      if (n) generateNews(n.ticker, n.extra || '', !!n.withPos);
     }
+    const rt = e.target.closest('[data-news-retry]');
+    if (rt && newsRetry) generateNews(newsRetry.ticker, newsRetry.extra, newsRetry.withPos, { search: rt.dataset.newsRetry !== 'nosearch' });
     if (cp) {
       const n = find(cp.dataset.newsCopy);
       const txt = n.text + (n.sources.length ? '\n\nFuentes:\n' + n.sources.map((x, i) => `[${i + 1}] ${x.title}: ${x.uri}`).join('\n') : '');

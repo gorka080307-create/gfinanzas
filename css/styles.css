@@ -544,3 +544,7 @@ body:not(.locked) .lock { display: none; }
   .news-layout { grid-template-columns: 1fr; }
   .news-layout > aside { position: static; max-height: none; }
 }
+
+.news-err { margin-top: 12px; font-size: 13px; }
+.news-err summary { cursor: pointer; color: var(--text-secondary); }
+.news-err code { display: block; white-space: pre-wrap; word-break: break-word; margin-top: 4px; padding: 8px; }
