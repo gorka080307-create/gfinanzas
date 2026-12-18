@@ -729,3 +729,7 @@ table.piv tr.piv-now td:last-child { border-radius: 0 6px 6px 0; }
 @media (prefers-reduced-motion: reduce) {
   .an-pill.live i, .an-price.flash-up, .an-price.flash-down { animation: none; }
 }
+
+/* Botón «Corregir» en la tarjeta de ganancia realizada */
+.kpi-edit { border: 1px solid var(--border); background: var(--surface-1); color: var(--series-1); font: inherit; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 99px; margin-left: 4px; cursor: pointer; vertical-align: 1px; }
+.kpi-edit:hover { background: var(--series-1); color: #fff; }

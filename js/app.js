@@ -118,6 +118,11 @@
   let pf, val;
   function render() {
     pf = C.computePortfolio(state.ops, fxOpts());
+    // Ajuste manual de la ganancia realizada (Resumen → «Corregir»)
+    const adj = Number(state.settings.realizedAdj) || 0;
+    pf.totals.realizedCalc = pf.totals.realized;
+    pf.totals.realizedAdj = adj;
+    pf.totals.realized += adj;
     val = C.valuePositions(pf.positions, state.prices, fxOpts());
     const empty = state.ops.length === 0;
     $('#emptyState').classList.toggle('hidden', !empty);
@@ -175,7 +180,15 @@
         '',
         cls(val.unrealized)
       ),
-      kpi('Ganancia realizada', money(t.realized, { sign: true }), `${pf.realized.length} venta${pf.realized.length === 1 ? '' : 's'}`, '', cls(t.realized)),
+      kpi(
+        'Ganancia realizada <button class="kpi-edit" type="button" id="realEditBtn">Corregir</button>',
+        money(t.realized, { sign: true }),
+        t.realizedAdj
+          ? `Incluye un ajuste manual de ${money(t.realizedAdj, { sign: true })}`
+          : `${pf.realized.length} venta${pf.realized.length === 1 ? '' : 's'}`,
+        '',
+        cls(t.realized)
+      ),
       kpi('Dividendos netos', money(t.dividends), `${pf.dividends.length} cobro${pf.dividends.length === 1 ? '' : 's'}`),
       kpi('Comisiones pagadas', money(t.commissions), 'Compras + ventas'),
       kpi('Resultado total', money(totalResult, { sign: true }), 'Latente + realizada + dividendos', '', cls(totalResult)),
@@ -1044,6 +1057,7 @@
   let lastInvTab = 'resumen';
   function showTab(name) {
     if (name === 'inversiones') name = lastInvTab;
+    if (name === 'gastos') name = 'patrimonio'; // sección retirada
     if (!$('#tab-' + name)) name = 'patrimonio';
     const isInv = INV_TABS.includes(name);
     if (isInv) lastInvTab = name;
@@ -1082,7 +1096,6 @@
     const what = a.dataset.add;
     if (what === 'bolsa') openOp();
     else if (what === 'cuenta') openAccount();
-    else openTx(null, what);
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') toggleAddMenu(false);
@@ -1517,15 +1530,6 @@
       kpi('Patrimonio total', money(w.total), 'Dinero en cuentas + inversiones'),
       kpi('En cuentas', money(w.cash), `${activeAccounts().length} cuenta${activeAccounts().length === 1 ? '' : 's'}`),
       kpi('En inversiones', money(w.inv), val.rows.length ? `${val.rows.length} posici${val.rows.length === 1 ? 'ón abierta' : 'ones abiertas'}` : 'Sin posiciones abiertas'),
-      kpi('Ingresos este mes', money(ms.income), monthName(cur), '', ms.income ? 'pos' : ''),
-      kpi('Gastos este mes', money(ms.expense), `${ms.expenseCount || 0} gasto${ms.expenseCount === 1 ? '' : 's'}`, '', ms.expense ? 'neg' : ''),
-      kpi(
-        'Ahorro del mes',
-        money(ms.net, { sign: true }),
-        ms.savingsRate != null ? `${pct(ms.savingsRate, false)} de lo que ha entrado` : 'Ingresos − gastos',
-        '',
-        cls(ms.net)
-      ),
     ].join('');
 
     // Cuentas
@@ -2854,6 +2858,41 @@ Termina con una línea en cursiva recordando que es un resumen automático, que 
     if (!confirm('Se borrarán todas las operaciones guardadas en este navegador. ¿Seguro?')) return;
     V.wipe();
     location.reload();
+  });
+
+  // ---------- Corrección manual de la ganancia realizada ----------
+  const realDialog = $('#realDialog');
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#realEditBtn')) return;
+    const t = pf.totals;
+    $('#realInfo').innerHTML =
+      `Calculada con tus ventas (método FIFO): <strong>${money(t.realizedCalc, { sign: true })}</strong>.` +
+      (t.realizedAdj ? ` Ahora tiene un ajuste de ${money(t.realizedAdj, { sign: true })}.` : '') +
+      ' Si no cuadra, lo más habitual es que una operación tenga mal la cantidad, el precio, la comisión o la moneda: puedes corregirla en <a href="#operaciones" data-goto="operaciones" data-close>Operaciones</a> con «Editar». Si prefieres fijar la cifra a mano, escríbela aquí.';
+    realDialog.querySelector('[name=real]').value = Math.round(t.realized * 100) / 100;
+    $('#realClear').classList.toggle('hidden', !t.realizedAdj);
+    realDialog.showModal();
+  });
+  $('#realInfo').addEventListener('click', (e) => {
+    if (e.target.closest('[data-goto]')) realDialog.close();
+  });
+  $('#realForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = parseFloat(String(e.target.real.value).replace(',', '.'));
+    if (!Number.isFinite(v)) return;
+    const adj = Math.round((v - pf.totals.realizedCalc) * 100) / 100;
+    state.settings.realizedAdj = adj || 0;
+    save();
+    render();
+    realDialog.close();
+    toast(adj ? 'Ganancia realizada corregida' : 'Ajuste quitado');
+  });
+  $('#realClear').addEventListener('click', () => {
+    state.settings.realizedAdj = 0;
+    save();
+    render();
+    realDialog.close();
+    toast('Ajuste quitado: vuelve a la cifra calculada');
   });
 
   // ---------- Puente para otros módulos (pestaña Análisis) ----------

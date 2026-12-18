@@ -747,7 +747,7 @@
         title = (x.kind === 'res' ? 'R' : 'S') + (x.group === 'zone' ? x.label.replace(/\D/g, '') : ' intradía');
       } else if (x.group === 'pivot') {
         style = LS.dotted;
-        title = x.label.replace('Pivote ', '').replace('central', 'P');
+        title = x.label === 'Pivote central' ? 'Pivote' : x.label.replace('Pivote ', 'Piv. ');
       } else if (x.group === 'mine') {
         color = /stop/.test(x.label) ? col.stop : col.avgMine;
         style = LS.solid;

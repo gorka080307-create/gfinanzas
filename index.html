@@ -12,7 +12,7 @@
     body.locked { margin: 0; background: #0d0d0d; color: #f0efec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
     body.locked .lock { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   </style>
-  <link rel="stylesheet" href="css/styles.css?v=202612182100" />
+  <link rel="stylesheet" href="css/styles.css?v=202612182130" />
   <script>
     // Aplicar tema guardado antes de pintar para evitar parpadeo
     try { const t = localStorage.getItem('gfinanzas.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -71,7 +71,6 @@
     </div>
     <nav class="tabs" role="tablist">
       <button role="tab" data-tab="patrimonio" class="active">Patrimonio</button>
-      <button role="tab" data-tab="gastos">Gastos e ingresos</button>
       <button role="tab" data-tab="inversiones">Inversiones</button>
       <button role="tab" data-tab="datos">Ajustes</button>
     </nav>
@@ -87,10 +86,6 @@
       <div class="add-wrap">
         <button class="btn primary" id="newOpBtn" aria-haspopup="menu" aria-expanded="false">+ Añadir</button>
         <div class="add-menu hidden" id="addMenu" role="menu">
-          <button role="menuitem" data-add="gasto"><span>💸</span>Gasto</button>
-          <button role="menuitem" data-add="ingreso"><span>💰</span>Ingreso</button>
-          <button role="menuitem" data-add="transferencia"><span>🔁</span>Transferencia entre cuentas</button>
-          <hr />
           <button role="menuitem" data-add="bolsa"><span>📈</span>Operación de bolsa</button>
           <button role="menuitem" data-add="cuenta"><span>🏦</span>Nueva cuenta</button>
         </div>
@@ -117,20 +112,22 @@
         <div class="card-head row-head">
           <div>
             <h3>Tus cuentas</h3>
-            <span class="muted small">El saldo se actualiza solo con lo que apuntas. Si no cuadra con el banco, usa «Ajustar saldo».</span>
+            <span class="muted small">Pulsa «Ajustar saldo» para poner lo que tienes ahora mismo en cada cuenta, o «Editar» para cambiar su nombre o tipo.</span>
           </div>
           <button class="btn" data-add="cuenta">+ Cuenta</button>
         </div>
         <div class="acc-grid" id="accGrid"></div>
       </div>
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h3>Evolución del patrimonio</h3>
-            <span class="muted small">A final de cada mes · inversiones a precio de compra salvo el mes actual</span>
-          </div>
-          <div class="chart-box"><canvas id="chartWorth"></canvas></div>
+      <div class="card">
+        <div class="card-head">
+          <h3>Evolución del patrimonio</h3>
+          <span class="muted small">A final de cada mes · inversiones a precio de compra salvo el mes actual</span>
         </div>
+        <div class="chart-box"><canvas id="chartWorth"></canvas></div>
+      </div>
+      <!-- Gastos e ingresos: retirado de la interfaz (los datos se conservan) -->
+      <div class="hidden" aria-hidden="true">
+      <div class="grid-2">
         <div class="card">
           <div class="card-head">
             <h3>Gastos de este mes por categoría</h3>
@@ -154,6 +151,7 @@
           </div>
           <div class="table-wrap"><table class="data" id="recentTable"></table></div>
         </div>
+      </div>
       </div>
     </section>
 
@@ -513,7 +511,7 @@
           </div>
           <p class="muted small" id="geminiStatus"></p>
         </div>
-        <div class="card">
+        <div class="card hidden">
           <div class="card-head"><h3>Categorías propias</h3></div>
           <p class="muted small">Además de las categorías de serie, puedes crear las tuyas.</p>
           <form id="catForm" class="cat-form">
@@ -668,7 +666,7 @@
       <div class="form-grid">
         <label class="span-2">Saldo real hoy<input type="number" name="real" step="0.01" required /></label>
       </div>
-      <p class="muted small">Se apunta la diferencia como «Ajuste de saldo», que no cuenta como gasto ni como ingreso en tus estadísticas.</p>
+      <p class="muted small">La cuenta pasará a tener exactamente este saldo.</p>
       <div class="dlg-foot">
         <button type="button" class="btn" data-close>Cancelar</button>
         <button type="submit" class="btn primary">Ajustar</button>
@@ -676,16 +674,37 @@
     </form>
   </dialog>
 
+  <!-- DIÁLOGO DE CORRECCIÓN DE LA GANANCIA REALIZADA -->
+  <dialog id="realDialog">
+    <form id="realForm" method="dialog" class="dlg-form">
+      <div class="dlg-head">
+        <h2>Corregir ganancia realizada</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar">✕</button>
+      </div>
+      <p class="muted" id="realInfo"></p>
+      <div class="form-grid">
+        <label class="span-2">Ganancia realizada correcta<input type="number" name="real" step="0.01" required /></label>
+      </div>
+      <p class="muted small">Pon un número negativo si es pérdida (por ejemplo, -150). Se guarda como un ajuste sobre lo calculado, así que si después añades o corriges ventas, el ajuste se mantiene encima.</p>
+      <div class="dlg-foot">
+        <button type="button" class="btn danger hidden" id="realClear">Quitar ajuste</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
-  <script src="js/markets.js?v=202612182100"></script>
-  <script src="js/calc.js?v=202612182100"></script>
-  <script src="js/wealth.js?v=202612182100"></script>
-  <script src="js/vault.js?v=202612182100"></script>
-  <script src="js/app.js?v=202612182100"></script>
+  <script src="js/markets.js?v=202612182130"></script>
+  <script src="js/calc.js?v=202612182130"></script>
+  <script src="js/wealth.js?v=202612182130"></script>
+  <script src="js/vault.js?v=202612182130"></script>
+  <script src="js/app.js?v=202612182130"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.3.0/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="js/levels.js?v=202612182100"></script>
-  <script src="js/analysis.js?v=202612182100"></script>
+  <script src="js/levels.js?v=202612182130"></script>
+  <script src="js/analysis.js?v=202612182130"></script>
 </body>
 </html>

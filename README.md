@@ -1,15 +1,14 @@
 # gfinanzas
 
-Aplicación web personal para llevar el control total de mi dinero: cuentas, gastos e ingresos del día a día e inversiones en bolsa.
+Aplicación web personal para llevar el control de mi dinero: saldo de mis cuentas e inversiones en bolsa.
 
 ## Qué hace
 
 - **Patrimonio**: cuánto tienes en total (cuentas + inversiones), con su evolución mes a mes.
-- **Cuentas**: banco, efectivo, ahorro, bróker… con su saldo, que se actualiza con lo que apuntas. Transferencias entre cuentas (también entre monedas) y «Ajustar saldo» para cuadrar con el banco.
-- **Gastos e ingresos**: apunte rápido con categorías (y categorías propias), resumen de cada mes, límites mensuales por categoría y comparación de los últimos 12 meses.
+- **Cuentas**: banco, efectivo, ahorro, bróker… con su saldo. «Ajustar saldo» pone el saldo exacto que tienes ahora y «Editar» cambia el nombre o el tipo.
 - **Registrar operaciones**: compras, ventas y dividendos, con fecha, número de acciones, precio y comisión.
 - **Cartera**: acciones que tienes de cada valor, precio medio (con comisiones incluidas), capital invertido y, al escribir el precio actual, ganancia o pérdida latente y peso de cada valor.
-- **Ventas**: ganancia o pérdida de cada venta calculada con el método **FIFO** (el que usa Hacienda), con la comisión de compra sumada al coste y la de venta restada del ingreso.
+- **Ventas**: ganancia o pérdida de cada venta calculada con el método **FIFO** (el que usa Hacienda), con la comisión de compra sumada al coste y la de venta restada del ingreso. Si el total no cuadra, puedes editar cualquier operación en *Operaciones* o corregir la cifra con el botón «Corregir» de *Ganancia realizada* (se guarda como un ajuste manual).
 - **Calculadora de venta**: simula cuánto ganarías vendiendo ahora a un precio, sin guardar nada. Al apuntar una venta también ves el resultado antes de guardarla.
 - **Gráficos**: evolución del capital invertido, distribución de la cartera, ganancia latente por valor, resultados por año y ganancia realizada acumulada.
 - **Análisis técnico en directo** (*Inversiones → Análisis*): escribes un ticker y ves al momento sus soportes y resistencias (calculados con los máximos y mínimos de último año y de las últimas sesiones), zonas intradía, cierre anterior, máximo y mínimo del día y de la sesión anterior, pivotes clásicos, medias de 20, 50 y 200 sesiones, VWAP, RSI, MACD, ATR, bandas de Bollinger, volumen relativo y rango de 52 semanas. Todo dibujado sobre un gráfico de velas (intradía de 5 minutos o diario) y en un «mapa de niveles» ordenado por precio con la distancia a cada uno. Incluye un análisis escrito que se actualiza solo, tu precio medio y tu stop-loss sobre el gráfico (con lo que perderías si saltara) y, si tienes clave de Gemini, una explicación ampliada con IA. Describe la situación: no dice qué comprar ni vender. Usa una clave gratuita de [Twelve Data](https://twelvedata.com/register) (*Ajustes → Datos de mercado*); con la clave de Finnhub, el precio se refresca cada 10 segundos.
