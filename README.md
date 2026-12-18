@@ -12,6 +12,7 @@ Aplicación web personal para llevar el control total de mi dinero: cuentas, gas
 - **Ventas**: ganancia o pérdida de cada venta calculada con el método **FIFO** (el que usa Hacienda), con la comisión de compra sumada al coste y la de venta restada del ingreso.
 - **Calculadora de venta**: simula cuánto ganarías vendiendo ahora a un precio, sin guardar nada. Al apuntar una venta también ves el resultado antes de guardarla.
 - **Gráficos**: evolución del capital invertido, distribución de la cartera, ganancia latente por valor, resultados por año y ganancia realizada acumulada.
+- **Análisis técnico en directo** (*Inversiones → Análisis*): escribes un ticker y ves al momento sus soportes y resistencias (calculados con los máximos y mínimos de último año y de las últimas sesiones), zonas intradía, cierre anterior, máximo y mínimo del día y de la sesión anterior, pivotes clásicos, medias de 20, 50 y 200 sesiones, VWAP, RSI, MACD, ATR, bandas de Bollinger, volumen relativo y rango de 52 semanas. Todo dibujado sobre un gráfico de velas (intradía de 5 minutos o diario) y en un «mapa de niveles» ordenado por precio con la distancia a cada uno. Incluye un análisis escrito que se actualiza solo, tu precio medio y tu stop-loss sobre el gráfico (con lo que perderías si saltara) y, si tienes clave de Gemini, una explicación ampliada con IA. Describe la situación: no dice qué comprar ni vender. Usa una clave gratuita de [Twelve Data](https://twelvedata.com/register) (*Ajustes → Datos de mercado*); con la clave de Finnhub, el precio se refresca cada 10 segundos.
 - **Gráficos**: gráfico profesional de cada valor (velas, tiempo real o con pocos minutos de retraso según el mercado, histórico completo, rangos de 1 día a todo, indicadores y herramientas de dibujo) gracias a TradingView, junto a tu posición, tu precio medio y tus operaciones en ese valor.
 - **Noticias con IA**: escribes un ticker y Gemini (con tu propia clave, guardada cifrada) busca en Google y redacta un informe: resumen, últimas noticias, qué dicen los analistas, próximos eventos, puntos a favor y riesgos, con enlaces a las fuentes. Los informes se guardan en un historial.
 - **Ventas**: resumen por año (ganancias, pérdidas, dividendos), indicador orientativo de si superas los límites para tener que declarar (1.000 € de ganancia o 500 € de pérdida), aviso de la regla de los dos meses y exportación a CSV. Los impuestos están al **0 %** por defecto; se pueden activar en *Datos → Ajustes → Impuestos* (escala del ahorro o porcentaje fijo).
@@ -47,6 +48,7 @@ En los dividendos, `precio` es el importe bruto cobrado y `comision` la retenci�
 
 - Si activas los impuestos, la estimación es orientativa: no tiene en cuenta pérdidas de años anteriores ni otros rendimientos.
 - Google y Yahoo no permiten consultar cotizaciones desde una página web; por eso se usa Finnhub, que en su plan gratuito cubre sobre todo acciones de EE. UU. Para otras bolsas indica el símbolo o escribe el precio a mano.
+- El plan gratuito de Twelve Data cubre sobre todo acciones de EE. UU. (800 consultas al día, 8 por minuto; cada análisis gasta 3). Las zonas y el análisis escrito son orientativos y no son una recomendación de inversión.
 - El tipo de cambio se actualiza con el oficial del BCE (frankfurter.dev) salvo que lo fijes a mano.
 - Se usa un único tipo de cambio por moneda; para la renta, Hacienda pide el de la fecha de cada operación.
 - **No subas tus datos a este repositorio**: es público. Guarda tus copias JSON fuera de él.
@@ -60,4 +62,6 @@ js/vault.js     cifrado de los datos con la contraseña
 js/wealth.js    cuentas, gastos, ingresos y patrimonio
 js/calc.js      cálculos (FIFO, posiciones, fiscalidad); sin dependencias
 js/app.js       lógica de la interfaz y gráficos (Chart.js desde CDN)
+js/levels.js    cálculo de soportes, resistencias, pivotes e indicadores; sin dependencias
+js/analysis.js  pestaña Análisis (Twelve Data, gráfico con Lightweight Charts desde CDN)
 ```

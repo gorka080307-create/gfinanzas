@@ -12,7 +12,7 @@
     body.locked { margin: 0; background: #0d0d0d; color: #f0efec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
     body.locked .lock { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   </style>
-  <link rel="stylesheet" href="css/styles.css?v=202612092151" />
+  <link rel="stylesheet" href="css/styles.css?v=202612182100" />
   <script>
     // Aplicar tema guardado antes de pintar para evitar parpadeo
     try { const t = localStorage.getItem('gfinanzas.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -102,6 +102,7 @@
     <nav class="subtabs hidden" id="invSubnav" role="tablist" aria-label="Inversiones">
       <button role="tab" data-tab="resumen">Resumen</button>
       <button role="tab" data-tab="cartera">Cartera</button>
+      <button role="tab" data-tab="analisis">Análisis</button>
       <button role="tab" data-tab="graficos">Gráficos</button>
       <button role="tab" data-tab="noticias">Noticias</button>
       <button role="tab" data-tab="operaciones">Operaciones</button>
@@ -306,6 +307,92 @@
     </section>
 
     <!-- FISCALIDAD -->
+    <!-- ANÁLISIS TÉCNICO EN DIRECTO -->
+    <section class="tab-panel" id="tab-analisis">
+      <div class="an-bar">
+        <form id="anForm" class="an-search" autocomplete="off">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input name="q" list="anTickers" placeholder="Ticker: AFRM, NVDA, SAN.MC…" aria-label="Ticker a analizar" />
+          <button class="btn primary" type="submit">Analizar</button>
+        </form>
+        <div class="chips an-chips" id="anChips" role="radiogroup" aria-label="Tus valores"></div>
+        <span class="spacer"></span>
+        <div class="an-live" id="anLive" aria-live="off"></div>
+      </div>
+      <datalist id="anTickers"></datalist>
+
+      <div id="anSetup" class="card an-setup hidden">
+        <div class="an-setup-text">
+          <h2>Soportes, resistencias e indicadores en directo</h2>
+          <p class="muted">Para calcular las zonas hacen falta las velas de cada valor. Se descargan de <strong>Twelve Data</strong>, que es gratis (800 consultas al día; cada análisis gasta 3).</p>
+          <ol>
+            <li>Crea una cuenta en <a href="https://twelvedata.com/register" target="_blank" rel="noopener">twelvedata.com/register</a>.</li>
+            <li>En tu panel, abre <em>API Keys</em> y copia la clave.</li>
+            <li>Pégala aquí. Se guarda cifrada en este navegador, como el resto de tus datos.</li>
+          </ol>
+          <form id="anKeyForm" class="an-key-form" autocomplete="off">
+            <input type="password" name="key" placeholder="Clave de Twelve Data" aria-label="Clave de Twelve Data" />
+            <button class="btn primary" type="submit">Guardar y empezar</button>
+          </form>
+          <p class="small" id="anKeyMsg"></p>
+          <p class="muted small">¿Quieres verlo antes? <button class="btn sm" type="button" id="anDemo">Probar con Apple (demostración)</button></p>
+        </div>
+        <svg class="an-setup-art" viewBox="0 0 320 200" aria-hidden="true">
+          <line x1="0" y1="52" x2="320" y2="52" stroke="var(--bad)" stroke-width="2" stroke-dasharray="6 5"/>
+          <line x1="0" y1="150" x2="320" y2="150" stroke="var(--good)" stroke-width="2" stroke-dasharray="6 5"/>
+          <path d="M8 140 L40 112 L64 126 L92 70 L118 96 L146 58 L170 104 L198 146 L226 118 L250 64 L276 84 L312 40" fill="none" stroke="var(--series-1)" stroke-width="3" stroke-linejoin="round"/>
+          <text x="316" y="44" text-anchor="end" font-size="12" fill="var(--bad-text)">Resistencia</text>
+          <text x="316" y="168" text-anchor="end" font-size="12" fill="var(--good-text)">Soporte</text>
+        </svg>
+      </div>
+
+      <div id="anMsg"></div>
+
+      <div id="anBody" class="hidden">
+        <div class="card an-head" id="anHead"></div>
+        <div class="an-main">
+          <div class="card an-chart-card">
+            <div class="an-tools">
+              <div class="an-seg" role="group" aria-label="Tipo de gráfico">
+                <button type="button" id="anModeIntra">Intradía · 5 min</button>
+                <button type="button" id="anModeDaily">Diario</button>
+              </div>
+              <div class="an-ohlc muted small" id="anOhlc"></div>
+            </div>
+            <div class="an-chart" id="anChart"></div>
+            <div class="an-under">
+              <div class="an-toggles" id="anToggles"></div>
+              <div class="an-legend muted small" id="anLegend"></div>
+            </div>
+          </div>
+          <aside class="card an-ladder-card">
+            <div class="card-head">
+              <h3>Mapa de niveles</h3>
+              <span class="muted small">Ordenados por precio, con la distancia al precio actual</span>
+            </div>
+            <div class="an-ladder" id="anLadder"></div>
+          </aside>
+        </div>
+        <div class="an-grid">
+          <div class="card"><div class="card-head"><h3>Indicadores</h3><span class="muted small">Con velas diarias</span></div><div class="an-ind" id="anInd"></div></div>
+          <div class="card"><div class="card-head"><h3>Puntos pivote</h3><span class="muted small">Método clásico</span></div><div id="anPiv"></div></div>
+          <div class="card" id="anPosCard"><div class="card-head"><h3>Tu posición</h3></div><div id="anPos"></div></div>
+        </div>
+        <div class="card an-text-card">
+          <div class="card-head row-head">
+            <div>
+              <h3>Análisis</h3>
+              <span class="muted small">Redactado con los datos de arriba y actualizado en directo. Describe la situación; no es una recomendación de compra o venta.</span>
+            </div>
+            <button class="btn hidden" type="button" id="anAiBtn">✨ Explicar con IA</button>
+          </div>
+          <div class="an-text" id="anText"></div>
+          <div id="anAi"></div>
+        </div>
+        <p class="muted small an-foot" id="anFoot"></p>
+      </div>
+    </section>
+
     <!-- GRÁFICOS -->
     <section class="tab-panel" id="tab-graficos">
       <div class="chart-pick">
@@ -408,6 +495,13 @@
           <p class="muted small">Google y Yahoo no permiten consultar cotizaciones desde una página web, así que se usa <strong>Finnhub</strong> (gratis). Crea una cuenta en <a href="https://finnhub.io/register" target="_blank" rel="noopener">finnhub.io/register</a>, copia tu <em>API key</em> y pégala aquí. Se guarda solo en este navegador y no se incluye en las copias de seguridad.</p>
           <label class="field wide">Clave de Finnhub (API key)<input type="password" id="quoteKey" placeholder="Pega aquí tu clave" autocomplete="off" /></label>
           <div id="symbolsBox"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Datos de mercado (pestaña Análisis)</h3></div>
+          <p class="muted small">Las velas para calcular soportes, resistencias e indicadores vienen de <strong>Twelve Data</strong> (gratis, 800 consultas al día). Crea una cuenta en <a href="https://twelvedata.com/register" target="_blank" rel="noopener">twelvedata.com/register</a> y pega aquí tu <em>API key</em>. Se guarda cifrada en este navegador y no se incluye en las copias de seguridad. Si además tienes la clave de Finnhub, el precio en directo se actualiza cada 10 segundos.</p>
+          <label class="field wide">Clave de Twelve Data (API key)<input type="password" id="tdKey" placeholder="Pega aquí tu clave" autocomplete="off" /></label>
+          <div class="ai-row"><button class="btn sm" type="button" id="tdTest">Comprobar clave</button></div>
+          <p class="muted small" id="tdStatus"></p>
         </div>
         <div class="card">
           <div class="card-head"><h3>Inteligencia artificial (Gemini)</h3></div>
@@ -585,10 +679,13 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
-  <script src="js/markets.js?v=202612092151"></script>
-  <script src="js/calc.js?v=202612092151"></script>
-  <script src="js/wealth.js?v=202612092151"></script>
-  <script src="js/vault.js?v=202612092151"></script>
-  <script src="js/app.js?v=202612092151"></script>
+  <script src="js/markets.js?v=202612182100"></script>
+  <script src="js/calc.js?v=202612182100"></script>
+  <script src="js/wealth.js?v=202612182100"></script>
+  <script src="js/vault.js?v=202612182100"></script>
+  <script src="js/app.js?v=202612182100"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.3.0/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="js/levels.js?v=202612182100"></script>
+  <script src="js/analysis.js?v=202612182100"></script>
 </body>
 </html>

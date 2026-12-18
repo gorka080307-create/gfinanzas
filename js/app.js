@@ -137,6 +137,7 @@
     renderSecuritySettings();
     renderWealth();
     renderAiSettings();
+    if (window.GAnalysis) window.GAnalysis.renderSettings();
   }
 
   function renderWarnings() {
@@ -192,7 +193,7 @@
     const rows = val.rows
       .map(
         (r) => `<tr>
-        <td><button class="link-ticker" data-chart="${esc(r.ticker)}" title="Ver gráfico"><span class="ticker">${esc(r.ticker)}</span> 📈</button><span class="sub">${esc(r.name) || 'desde ' + fmtDate(r.firstDate)}</span></td>
+        <td><button class="link-ticker" data-chart="${esc(r.ticker)}" title="Ver gráfico"><span class="ticker">${esc(r.ticker)}</span> 📈</button><button class="link-an" data-analyze="${esc(r.ticker)}" title="Ver soportes, resistencias e indicadores">Niveles</button><span class="sub">${esc(r.name) || 'desde ' + fmtDate(r.firstDate)}</span></td>
         <td class="num">${numFmt(r.qty)}</td>
         <td class="num">${money(r.avg, { precise: true, ccy: r.ccy })}</td>
         <td class="num">${money(r.cost, { ccy: r.ccy })}${r.ccy !== base() ? `<span class="sub">${money(r.costB)}</span>` : ''}</td>
@@ -1039,7 +1040,7 @@
   });
 
   // ---------- Eventos generales ----------
-  const INV_TABS = ['resumen', 'cartera', 'graficos', 'noticias', 'operaciones', 'fiscal'];
+  const INV_TABS = ['resumen', 'cartera', 'analisis', 'graficos', 'noticias', 'operaciones', 'fiscal'];
   let lastInvTab = 'resumen';
   function showTab(name) {
     if (name === 'inversiones') name = lastInvTab;
@@ -1056,6 +1057,7 @@
     if (name === 'patrimonio') renderWealthCharts();
     if (name === 'graficos') renderChartsTab();
     if (name === 'noticias') renderNewsTab();
+    if (window.GAnalysis) name === 'analisis' ? window.GAnalysis.show() : window.GAnalysis.hide();
     window.scrollTo({ top: 0 });
   }
   $$('.tabs button, #invSubnav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -1191,6 +1193,7 @@
     const copy = JSON.parse(JSON.stringify(state));
     if (copy.settings.quote) delete copy.settings.quote.key;
     if (copy.settings.ai) delete copy.settings.ai.key;
+    if (copy.settings.td) delete copy.settings.td.key;
     download(`gfinanzas-copia-${today()}.json`, JSON.stringify(copy, null, 2), 'application/json');
   });
   $('#importJson').addEventListener('change', async (e) => {
@@ -1203,9 +1206,11 @@
       if (!confirm(`Esto sustituirá tus datos actuales por los de la copia (${data.ops.length} operaciones). ¿Continuar?`)) return;
       const keep = state.settings.quote;
       const keepAi = state.settings.ai;
+      const keepTd = state.settings.td;
       state = { ...emptyState(), ...data, settings: { ...emptyState().settings, ...(data.settings || {}) } };
       if (keep && keep.key && !(state.settings.quote && state.settings.quote.key)) state.settings.quote = keep;
       if (keepAi && keepAi.key && !(state.settings.ai && state.settings.ai.key)) state.settings.ai = keepAi;
+      if (keepTd && keepTd.key && !(state.settings.td && state.settings.td.key)) state.settings.td = keepTd;
       save();
       render();
       toast('Copia restaurada');
@@ -2156,7 +2161,7 @@
   function renderChartSide() {
     const side = $('#tvSide');
     if (chartFree) {
-      side.innerHTML = `<h3>${esc(chartFree)}</h3><p class="muted small">Este valor no está en tus operaciones. Si lo compras, apúntalo con «+ Añadir → Operación de bolsa».</p>`;
+      side.innerHTML = `<h3>${esc(chartFree)}</h3><p class="muted small">Este valor no está en tus operaciones. Si lo compras, apúntalo con «+ Añadir → Operación de bolsa».</p><button class="btn" data-analyze="${esc(chartFree)}">Ver sus niveles y análisis →</button>`;
       return;
     }
     const t = chartTicker;
@@ -2165,7 +2170,7 @@
     const realized = pf.realized.filter((x) => x.ticker === t);
     const realizedB = realized.reduce((a, x) => a + x.gainB, 0);
     const name = pf.names[t] || '';
-    let html = `<h3>${esc(t)}${name ? ` <span class="muted small">${esc(name)}</span>` : ''}</h3>`;
+    let html = `<h3>${esc(t)}${name ? ` <span class="muted small">${esc(name)}</span>` : ''}</h3><button class="btn sm side-an" data-analyze="${esc(t)}">Soportes, resistencias y análisis →</button>`;
     if (r) {
       html += `<div class="side-grid">
         <div><span>Acciones</span><strong>${numFmt(r.qty)}</strong></div>
@@ -2850,6 +2855,31 @@ Termina con una línea en cursiva recordando que es un resumen automático, que 
     V.wipe();
     location.reload();
   });
+
+  // ---------- Puente para otros módulos (pestaña Análisis) ----------
+  window.GApp = {
+    get state() {
+      return state;
+    },
+    save,
+    toast,
+    esc,
+    money,
+    pct,
+    showTab,
+    mdToHtml,
+    modelsToTry,
+    geminiApi: GEMINI_API,
+    ai: () => ai(),
+    quoteKey: () => quoteKey(),
+    tickers: () => (pf ? chartTickers() : { open: [], past: [] }),
+    position(t) {
+      if (!val || !t) return null;
+      const k = C.normTicker(t);
+      const r = val.rows.find((x) => x.ticker === k);
+      return r ? { ticker: r.ticker, qty: r.qty, avg: r.avg, ccy: r.ccy, name: r.name } : null;
+    },
+  };
 
   setupLock();
 })();
