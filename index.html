@@ -12,7 +12,7 @@
     body.locked { margin: 0; background: #0d0d0d; color: #f0efec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
     body.locked .lock { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   </style>
-  <link rel="stylesheet" href="css/styles.css?v=202612182130" />
+  <link rel="stylesheet" href="css/styles.css?v=202612241700" />
   <script>
     // Aplicar tema guardado antes de pintar para evitar parpadeo
     try { const t = localStorage.getItem('gfinanzas.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -97,6 +97,7 @@
     <nav class="subtabs hidden" id="invSubnav" role="tablist" aria-label="Inversiones">
       <button role="tab" data-tab="resumen">Resumen</button>
       <button role="tab" data-tab="cartera">Cartera</button>
+      <button role="tab" data-tab="rentabilidad">Rentabilidad</button>
       <button role="tab" data-tab="analisis">Análisis</button>
       <button role="tab" data-tab="graficos">Gráficos</button>
       <button role="tab" data-tab="noticias">Noticias</button>
@@ -305,6 +306,58 @@
     </section>
 
     <!-- FISCALIDAD -->
+    <!-- RENTABILIDAD REAL Y COMPARACIÓN CON EL MERCADO -->
+    <section class="tab-panel" id="tab-rentabilidad">
+      <div class="rt-bar-top">
+        <div>
+          <h2 class="rt-title" id="rtHead">Rentabilidad real</h2>
+          <p class="muted small">Tu cartera reconstruida día a día con precios históricos, frente a lo que habrías tenido metiendo el mismo dinero, los mismos días, en un índice.</p>
+        </div>
+        <div class="rt-controls">
+          <label class="rt-sel">Comparar con<select id="rtBench" aria-label="Índice de referencia"></select></label>
+          <div class="an-seg" id="rtPeriod" role="group" aria-label="Periodo"></div>
+          <div class="an-seg" id="rtMode" role="group" aria-label="Unidades">
+            <button type="button" data-m="eur">€</button>
+            <button type="button" data-m="pct">%</button>
+          </div>
+          <button class="btn sm" type="button" id="rtRefresh" title="Volver a descargar los precios">↻ Actualizar</button>
+        </div>
+      </div>
+      <div id="rtMsg"></div>
+      <div id="rtBody" class="hidden">
+        <div class="kpis rt-kpis" id="rtKpis"></div>
+        <div class="card">
+          <div class="chart-box rt-chart"><canvas id="rtChart"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Rentabilidad por meses</h3>
+            <span class="muted small">En %, ponderada por tiempo. La última columna es el índice elegido.</span>
+          </div>
+          <div class="table-wrap" id="rtMonthly"></div>
+        </div>
+        <div class="grid-2">
+          <div class="card rt-explain">
+            <div class="card-head"><h3>Qué significa cada cifra</h3></div>
+            <dl>
+              <dt>Rentabilidad de tus valores (TWR)</dt>
+              <dd>Lo que han rendido las acciones que has elegido, sin que influya cuándo ni cuánto dinero metiste. Es la forma justa de compararte con un índice, porque es como la calculan los fondos.</dd>
+              <dt>Rentabilidad de tu dinero (TIR)</dt>
+              <dd>Lo que ha rendido tu dinero de verdad, teniendo en cuenta cuándo entró cada euro. Si metiste mucho justo antes de una subida, será mayor que la de tus valores; si lo metiste antes de una caída, menor. Con más de un año se da en % anual.</dd>
+              <dt>Mismo dinero en el índice</dt>
+              <dd>Una cartera imaginaria que compra el índice con cada euro que tú inviertes, el mismo día, y vende cuando tú vendes o cobras un dividendo. Responde a «¿me habría ido mejor comprando el índice y olvidándome?».</dd>
+              <dt>Máxima caída</dt>
+              <dd>La mayor bajada desde un máximo hasta el punto más bajo posterior. Da una idea del susto que has tenido que aguantar.</dd>
+            </dl>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Sobre los datos</h3></div>
+            <ul class="rt-notes" id="rtNotes"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ANÁLISIS TÉCNICO EN DIRECTO -->
     <section class="tab-panel" id="tab-analisis">
       <div class="an-bar">
@@ -313,6 +366,7 @@
           <input name="q" list="anTickers" placeholder="Ticker: AFRM, NVDA, SAN.MC…" aria-label="Ticker a analizar" />
           <button class="btn primary" type="submit">Analizar</button>
         </form>
+        <button class="btn an-watch-btn hidden" type="button" id="anWatchBtn">☆ Seguir</button>
         <div class="chips an-chips" id="anChips" role="radiogroup" aria-label="Tus valores"></div>
         <span class="spacer"></span>
         <div class="an-live" id="anLive" aria-live="off"></div>
@@ -344,6 +398,14 @@
         </svg>
       </div>
 
+      <div class="card an-watch hidden" id="anWatchCard">
+        <div class="card-head">
+          <h3>Lista de seguimiento</h3>
+          <span class="muted small" id="anWatchNote"></span>
+        </div>
+        <div class="table-wrap"><table class="data an-wtable" id="anWatch"></table></div>
+      </div>
+
       <div id="anMsg"></div>
 
       <div id="anBody" class="hidden">
@@ -351,9 +413,14 @@
         <div class="an-main">
           <div class="card an-chart-card">
             <div class="an-tools">
-              <div class="an-seg" role="group" aria-label="Tipo de gráfico">
-                <button type="button" id="anModeIntra">Intradía · 5 min</button>
-                <button type="button" id="anModeDaily">Diario</button>
+              <div class="an-tools-l">
+                <div class="an-seg" id="anModes" role="group" aria-label="Marco temporal">
+                  <button type="button" data-mode="intra">5 min</button>
+                  <button type="button" data-mode="h1">1 hora</button>
+                  <button type="button" data-mode="daily">Diario</button>
+                  <button type="button" data-mode="weekly">Semanal</button>
+                </div>
+                <button type="button" class="btn sm an-draw" id="anDrawBtn">✏️ Trazar línea</button>
               </div>
               <div class="an-ohlc muted small" id="anOhlc"></div>
             </div>
@@ -375,6 +442,37 @@
           <div class="card"><div class="card-head"><h3>Indicadores</h3><span class="muted small">Con velas diarias</span></div><div class="an-ind" id="anInd"></div></div>
           <div class="card"><div class="card-head"><h3>Puntos pivote</h3><span class="muted small">Método clásico</span></div><div id="anPiv"></div></div>
           <div class="card" id="anPosCard"><div class="card-head"><h3>Tu posición</h3></div><div id="anPos"></div></div>
+        </div>
+        <div class="card an-journal">
+          <div class="an-jcols">
+            <div>
+              <div class="card-head">
+                <h3 id="anJTitle">Diario</h3>
+                <span class="muted small">Por qué compras o vendes, tu plan y lo que aprendes. Se guarda cifrado en tu app.</span>
+              </div>
+              <form id="anJForm" class="an-jform" autocomplete="off">
+                <select name="kind" aria-label="Tipo de entrada">
+                  <option>Idea</option><option>Compra</option><option>Venta</option><option>Plan</option><option>Nota</option>
+                </select>
+                <input type="number" name="price" step="any" min="0" aria-label="Precio de referencia" />
+                <textarea name="text" rows="3" maxlength="2000" placeholder="Por qué, qué esperas que pase, a qué precio te saldrías…" aria-label="Texto de la entrada" required></textarea>
+                <button class="btn primary sm" type="submit">Guardar entrada</button>
+              </form>
+              <div class="an-jlist" id="anJList"></div>
+            </div>
+            <div>
+              <div class="card-head">
+                <h3>Mis líneas</h3>
+                <span class="muted small">Pulsa «✏️ Trazar línea» y haz clic en el gráfico, o escribe un precio.</span>
+              </div>
+              <form id="anLForm" class="an-lform" autocomplete="off">
+                <input type="number" name="price" step="any" min="0" placeholder="Precio" aria-label="Precio de la línea" required />
+                <input name="note" placeholder="Nombre (opcional)" maxlength="40" aria-label="Nombre de la línea" />
+                <button class="btn sm" type="submit">Añadir</button>
+              </form>
+              <div id="anLList"></div>
+            </div>
+          </div>
         </div>
         <div class="card an-text-card">
           <div class="card-head row-head">
@@ -702,9 +800,12 @@
   <script src="js/calc.js?v=202612182130"></script>
   <script src="js/wealth.js?v=202612182130"></script>
   <script src="js/vault.js?v=202612182130"></script>
-  <script src="js/app.js?v=202612182130"></script>
+  <script src="js/app.js?v=202612241700"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.3.0/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="js/levels.js?v=202612182130"></script>
-  <script src="js/analysis.js?v=202612182130"></script>
+  <script src="js/history.js?v=202612241700"></script>
+  <script src="js/perf.js?v=202612241700"></script>
+  <script src="js/returns.js?v=202612241700"></script>
+  <script src="js/levels.js?v=202612241700"></script>
+  <script src="js/analysis.js?v=202612241700"></script>
 </body>
 </html>

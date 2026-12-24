@@ -1053,7 +1053,7 @@
   });
 
   // ---------- Eventos generales ----------
-  const INV_TABS = ['resumen', 'cartera', 'analisis', 'graficos', 'noticias', 'operaciones', 'fiscal'];
+  const INV_TABS = ['resumen', 'cartera', 'rentabilidad', 'analisis', 'graficos', 'noticias', 'operaciones', 'fiscal'];
   let lastInvTab = 'resumen';
   function showTab(name) {
     if (name === 'inversiones') name = lastInvTab;
@@ -1072,6 +1072,7 @@
     if (name === 'graficos') renderChartsTab();
     if (name === 'noticias') renderNewsTab();
     if (window.GAnalysis) name === 'analisis' ? window.GAnalysis.show() : window.GAnalysis.hide();
+    if (window.GReturns && name === 'rentabilidad') window.GReturns.show();
     window.scrollTo({ top: 0 });
   }
   $$('.tabs button, #invSubnav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -2911,6 +2912,10 @@ Termina con una línea en cursiva recordando que es un resumen automático, que 
     geminiApi: GEMINI_API,
     ai: () => ai(),
     quoteKey: () => quoteKey(),
+    fx: () => fxOpts(),
+    today: () => today(),
+    symbolFor: (t) => ((state.settings.symbols || {})[t] || t),
+    rerender: () => render(),
     tickers: () => (pf ? chartTickers() : { open: [], past: [] }),
     position(t) {
       if (!val || !t) return null;

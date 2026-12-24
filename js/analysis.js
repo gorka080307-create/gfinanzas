@@ -13,7 +13,8 @@
 
   const A = window.GApp;
   const L = window.GLevels;
-  if (!A || !L) return;
+  const H = window.GHist;
+  if (!A || !L || !H) return;
   const $ = (s, el = document) => el.querySelector(s);
   const esc = A.esc;
 
@@ -31,7 +32,15 @@
     range: { label: 'Máx./mín. de periodo', def: false },
     round: { label: 'Números redondos', def: false },
     mine: { label: 'Mi posición', def: true },
+    drawn: { label: 'Mis líneas', def: true },
   };
+  const MODES = {
+    intra: { label: '5 min', interval: '5min', size: 450, intraday: true, visible: null },
+    h1: { label: '1 hora', interval: '1h', size: 500, intraday: true, visible: 70 },
+    daily: { label: 'Diario', visible: 130 },
+    weekly: { label: 'Semanal', interval: '1week', size: 300, intraday: false, visible: 104 },
+  };
+  const DRAWN = '#db2777';
 
   // ---------- Estado de la pestaña ----------
   let cur = null; // { key, sym, quote, daily, intraday, meta, a, at }
@@ -51,7 +60,9 @@
     S().anView = S().anView || {};
     const v = S().anView;
     if (!v.mode) v.mode = 'intra';
-    if (!v.show) v.show = Object.fromEntries(Object.entries(GROUPS).map(([k, g]) => [k, g.def]));
+    if (!v.show) v.show = {};
+    for (const [k, g] of Object.entries(GROUPS)) if (!(k in v.show)) v.show[k] = g.def;
+    if (!MODES[v.mode]) v.mode = 'intra';
     return v;
   };
 
@@ -109,21 +120,8 @@
   const toChartTime = (ms) => Math.floor((ms - new Date(ms).getTimezoneOffset() * 60000) / 1000);
 
   // ---------- Twelve Data ----------
-  async function td(path, params, key) {
-    const u = new URL(TD + '/' + path);
-    for (const [k, v] of Object.entries(params)) if (v !== '' && v != null) u.searchParams.set(k, v);
-    u.searchParams.set('apikey', key || tdKey());
-    let r;
-    try {
-      r = await fetch(u);
-    } catch (e) {
-      throw Object.assign(new Error('No hay conexión con el servidor de datos. Comprueba tu internet.'), { net: true });
-    }
-    const j = await r.json().catch(() => ({}));
-    const code = j.code || (r.ok ? 0 : r.status);
-    if (j.status === 'error' || code >= 400) throw tdError(code, j.message || '');
-    return j;
-  }
+  // Todas las consultas pasan por el cliente compartido, que respeta el límite por minuto
+  const td = (path, params, key) => H.td(path, params, key || tdKey());
   function tdError(code, msg) {
     let text = msg || `Error ${code} del servidor de datos.`;
     if (code === 401) text = 'La clave de Twelve Data no es válida. Revísala en Ajustes → Datos de mercado.';
@@ -236,6 +234,13 @@
       b.h = Math.max(b.h, lp.price);
       b.l = Math.min(b.l, lp.price);
     }
+    for (const arr of [cur.h1, cur.weekly]) {
+      const b = arr && arr[arr.length - 1];
+      if (!b || (arr === cur.h1 && b.d !== q.date)) continue;
+      b.c = lp.price;
+      b.h = Math.max(b.h, lp.price);
+      b.l = Math.min(b.l, lp.price);
+    }
     compute();
     renderAll(prev);
   }
@@ -247,6 +252,7 @@
   }
 
   async function liveTick() {
+    if (visible && document.visibilityState === 'visible') refreshWatch();
     if (!visible || !cur || document.visibilityState !== 'visible' || Date.now() < backoffUntil || loading) return;
     const open = marketOpen();
     const now = Date.now();
@@ -334,8 +340,119 @@
     }
     lineSig = '';
     renderAll();
-    setChartData(true);
+    renderJournal();
+    setDrawing(false);
+    const m = view().mode;
+    if (m === 'h1' || m === 'weekly') ensureFrame(m).then(() => setChartData(true));
+    else setChartData(true);
     $('#anAi').innerHTML = '';
+  }
+
+  // ---------- Pintado: líneas propias, diario, lista de seguimiento ----------
+  let drawing = false;
+  function setDrawing(on) {
+    drawing = !!on && !!cur && !cur.demo;
+    const b = $('#anDrawBtn');
+    b.classList.toggle('active', drawing);
+    b.textContent = drawing ? 'Haz clic en el gráfico…' : '✏️ Trazar línea';
+    $('#anChart').classList.toggle('drawing', drawing);
+  }
+  function refreshAfterEdit() {
+    compute();
+    lineSig = '';
+    renderAll();
+  }
+  function renderMyLines() {
+    const el = $('#anLList');
+    if (!cur) return;
+    if (cur.demo) return (el.innerHTML = '<p class="muted small">En la demostración no se guardan líneas.</p>');
+    const a = cur.a;
+    const list = myLines().slice().sort((x, y) => y.price - x.price);
+    el.innerHTML = list.length
+      ? list
+          .map(
+            (x) =>
+              `<div class="an-lrow"><span class="an-ldot"></span><b>${fm(x.price)}</b><span class="${x.price >= a.price ? 'pos' : 'neg'} small">${fp(x.price / a.price - 1)}</span><input data-lnote="${esc(x.id)}" value="${esc(x.note || '')}" placeholder="Ponle nombre" maxlength="40" aria-label="Nombre de la línea" /><button class="icon-btn" data-ldel="${esc(x.id)}" aria-label="Borrar línea">✕</button></div>`
+          )
+          .join('')
+      : '<p class="muted small">Aún no has trazado líneas para este valor. Útil para marcar tu precio objetivo, dónde te saldrías o un nivel que viste tú.</p>';
+  }
+  const KIND_TONE = { Compra: 'up', Venta: 'down', Plan: 'warn', Idea: '', Nota: '' };
+  function renderJournal() {
+    if (!cur) return;
+    const sym = cur.quote.symbol || cur.sym.symbol;
+    $('#anJTitle').textContent = `Diario de ${sym}`;
+    const form = $('#anJForm');
+    form.querySelectorAll('input,select,textarea,button').forEach((x) => (x.disabled = !!cur.demo));
+    form.price.placeholder = `Precio (ahora ${fnum(cur.a.price, dec(cur.a.price))})`;
+    const list = journal();
+    $('#anJList').innerHTML = cur.demo
+      ? '<p class="muted small">En la demostración no se guarda el diario.</p>'
+      : list.length
+        ? list
+            .map((x) => {
+              const ch = x.price > 0 ? cur.a.price / x.price - 1 : null;
+              const d = new Date(x.at).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+              return `<article class="an-jentry"><header><span class="an-chip ${KIND_TONE[x.kind] || ''}">${esc(x.kind)}</span><span class="muted small">${d}</span>${
+                x.price > 0 ? `<span class="small">a ${fm(x.price)} · desde entonces <b class="${ch >= 0 ? 'pos' : 'neg'}">${fp(ch)}</b></span>` : ''
+              }<button class="icon-btn" data-jdel="${esc(x.id)}" aria-label="Borrar entrada">✕</button></header><p>${esc(x.text)}</p></article>`;
+            })
+            .join('')
+        : '<p class="muted small">Escribe por qué compras, qué esperas que pase y a qué precio te saldrías. Releerlo después es de lo que más enseña.</p>';
+  }
+  function renderWatchBtn() {
+    const b = $('#anWatchBtn');
+    if (!cur || cur.demo) return b.classList.add('hidden');
+    b.classList.remove('hidden');
+    const on = watchList().includes(cur.sym.key);
+    b.textContent = on ? '★ Siguiendo' : '☆ Seguir';
+    b.classList.toggle('active', on);
+    b.title = on ? 'Quitar de la lista de seguimiento' : 'Añadir a la lista de seguimiento';
+  }
+
+  const watchData = new Map(); // clave -> { at, row?, err?, busy? }
+  function refreshWatch() {
+    if (!tdKey()) return;
+    for (const k of watchList()) {
+      const w = watchData.get(k);
+      if (w && (w.busy || Date.now() - w.at < 15 * 60000)) continue;
+      watchData.set(k, { ...(w || {}), busy: true, at: Date.now() });
+      const sym = parseSym(k);
+      td('time_series', { symbol: sym.symbol, exchange: sym.exchange, interval: '1day', outputsize: 300, order: 'asc' })
+        .then((j) => {
+          const bars = parseSeries(j, false);
+          const lb = bars[bars.length - 1];
+          const pb = bars[bars.length - 2];
+          const a = L.analyze({ daily: bars, quote: { price: lb.c, open: lb.o, high: lb.h, low: lb.l, prevClose: pb.c, date: lb.t, isOpen: false } });
+          watchData.set(k, {
+            at: Date.now(),
+            row: { price: lb.c, chg: lb.c / pb.c - 1, sup: a.zones.sup[0], res: a.zones.res[0], rsi: a.rsi, trend: a.trend.short, ccy: (j.meta && j.meta.currency) || 'USD', date: lb.t },
+          });
+        })
+        .catch((e) => watchData.set(k, { at: Date.now(), err: e.message }))
+        .finally(renderWatch);
+    }
+    renderWatch();
+  }
+  function renderWatch() {
+    const w = watchList();
+    const card = $('#anWatchCard');
+    card.classList.toggle('hidden', !w.length || !tdKey());
+    if (!w.length) return;
+    const m = (v, c) => (v == null || !Number.isFinite(v) ? '—' : A.money(v, { ccy: c, decimals: dec(v) }));
+    const tone = (x) => (x === 'alcista' ? 'up' : x === 'bajista' ? 'down' : '');
+    $('#anWatch').innerHTML = `<thead><tr><th>Valor</th><th class="num">Precio</th><th class="num">Día</th><th class="num">Soporte cercano</th><th class="num">Resistencia cercana</th><th class="num">RSI</th><th>Tendencia</th><th></th></tr></thead><tbody>${w
+      .map((k) => {
+        const d = watchData.get(k) || {};
+        const del = `<button class="icon-btn" data-wdel="${esc(k)}" aria-label="Quitar ${esc(k)} de la lista">✕</button>`;
+        if (d.err) return `<tr data-wload="${esc(k)}"><td><b>${esc(k)}</b></td><td colspan="6" class="neg small">${esc(d.err)}</td><td>${del}</td></tr>`;
+        if (!d.row) return `<tr data-wload="${esc(k)}"><td><b>${esc(k)}</b></td><td colspan="6" class="muted small">Cargando…</td><td>${del}</td></tr>`;
+        const r = d.row;
+        const z = (zz) => (zz ? `${m(zz.price, r.ccy)} <small class="${zz.price >= r.price ? 'pos' : 'neg'}">${fp(zz.price / r.price - 1)}</small>` : '—');
+        return `<tr data-wload="${esc(k)}" class="${cur && cur.sym.key === k ? 'sel' : ''}"><td><b>${esc(k)}</b></td><td class="num">${m(r.price, r.ccy)}</td><td class="num ${r.chg >= 0 ? 'pos' : 'neg'}">${fp(r.chg)}</td><td class="num">${z(r.sup)}</td><td class="num">${z(r.res)}</td><td class="num">${r.rsi != null ? fnum(r.rsi, 0) : '—'}</td><td>${r.trend ? `<span class="an-chip ${tone(r.trend)}">${esc(r.trend)}</span>` : ''}</td><td>${del}</td></tr>`;
+      })
+      .join('')}</tbody>`;
+    $('#anWatchNote').textContent = 'Pulsa una fila para analizarla. Se actualiza cada 15 minutos (1 consulta por valor).';
   }
 
   function position() {
@@ -358,7 +475,32 @@
   function compute() {
     const q = cur.quote;
     cur.a = L.analyze({ daily: cur.daily, intraday: cur.intraday, quote: { ...q, isOpen: marketOpen() }, position: position(), sessionFrac: sessionFrac() });
+    const a = cur.a;
+    for (const ln of myLines()) {
+      a.ladder.push({ price: ln.price, label: ln.note || 'Tu línea', group: 'drawn', id: ln.id, dist: ln.price / a.price - 1, side: ln.price >= a.price ? 'above' : 'below' });
+    }
+    a.ladder.sort((x, y) => y.price - x.price);
   }
+
+  // ---------- Mis líneas, diario y lista de seguimiento (se guardan cifrados con el resto) ----------
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  function myLines() {
+    if (!cur || cur.demo) return [];
+    S().anLines = S().anLines || {};
+    return S().anLines[cur.sym.key] || [];
+  }
+  function setMyLines(list) {
+    S().anLines = S().anLines || {};
+    if (list.length) S().anLines[cur.sym.key] = list;
+    else delete S().anLines[cur.sym.key];
+    A.save();
+  }
+  function journal() {
+    if (!cur) return [];
+    S().journal = S().journal || {};
+    return S().journal[cur.sym.key] || [];
+  }
+  const watchList = () => (S().watch = S().watch || []);
 
   // ---------- Pintado ----------
   function renderAll(prevPrice) {
@@ -371,6 +513,8 @@
     renderLive();
     updateChartLive();
     renderLines();
+    renderMyLines();
+    renderWatchBtn();
   }
 
   function renderSetup() {
@@ -381,10 +525,12 @@
 
   function renderChips(active) {
     const t = A.tickers();
-    const list = [...new Set([...t.open, S().anLast].filter(Boolean))].slice(0, 12);
+    const w = watchList();
+    const list = [...new Set([...t.open, ...w, S().anLast].filter(Boolean))].slice(0, 16);
     $('#anChips').innerHTML = list
-      .map((x) => `<label><input type="radio" name="anSym" value="${esc(x)}" ${x === active ? 'checked' : ''} /><span>${t.open.includes(x) ? '●' : '○'} ${esc(x)}</span></label>`)
+      .map((x) => `<label><input type="radio" name="anSym" value="${esc(x)}" ${x === active ? 'checked' : ''} /><span>${t.open.includes(x) ? '●' : w.includes(x) ? '☆' : '○'} ${esc(x)}</span></label>`)
       .join('');
+    renderWatchBtn();
     $('#anTickers').innerHTML = [...t.open, ...t.past].map((x) => `<option value="${esc(x)}"></option>`).join('');
   }
 
@@ -430,7 +576,7 @@
       </div>`;
   }
 
-  const GROUP_LABEL = { zone: 'Zona', intraday: 'Intradía', day: 'Día', pivot: 'Pivote', avg: 'Media', range: 'Periodo', round: 'Redondo', mine: 'Tuyo' };
+  const GROUP_LABEL = { zone: 'Zona', intraday: 'Intradía', day: 'Día', pivot: 'Pivote', avg: 'Media', range: 'Periodo', round: 'Redondo', mine: 'Tuyo', drawn: 'Tuya' };
   function renderLadder() {
     const a = cur.a;
     const lim = Math.max(0.12, a.atrPct * 5);
@@ -618,6 +764,16 @@
     lineS.sma200 = mk('#8b5cf6');
     lineS.vwap = mk('#d4a017', 2, 2);
     chart.subscribeCrosshairMove(onCrosshair);
+    chart.subscribeClick((p) => {
+      if (!drawing || !p || !p.point || !cur) return;
+      const price = candle.coordinateToPrice(p.point.y);
+      if (!(price > 0)) return;
+      const r = Math.round(price * (dec(price) === 4 ? 10000 : 100)) / (dec(price) === 4 ? 10000 : 100);
+      setMyLines([...myLines(), { id: uid(), price: r, note: '' }]);
+      setDrawing(false);
+      refreshAfterEdit();
+      A.toast(`Línea añadida en ${fm(r)}`);
+    });
     return true;
   }
 
@@ -625,11 +781,41 @@
     const el = $('#anOhlc');
     if (!el || !cur) return;
     const d = p && p.seriesData && candle ? p.seriesData.get(candle) : null;
-    const b = d || (view().mode === 'intra' ? cur.intraday[cur.intraday.length - 1] : cur.daily[cur.daily.length - 1]);
+    const bs = barsFor(view().mode);
+    const b = d || bs[bs.length - 1];
     if (!b) return (el.innerHTML = '');
     const c = b.close ?? b.c;
     const o = b.open ?? b.o;
     el.innerHTML = `A <b>${fnum(o, dec(o))}</b> · Máx <b>${fnum(b.high ?? b.h, dec(c))}</b> · Mín <b>${fnum(b.low ?? b.l, dec(c))}</b> · C <b class="${c >= o ? 'pos' : 'neg'}">${fnum(c, dec(c))}</b>`;
+  }
+
+  function barsFor(mode) {
+    if (!cur) return [];
+    if (mode === 'intra') return cur.intraday.length ? cur.intraday : cur.daily;
+    if (mode === 'h1') return cur.h1 && cur.h1.length ? cur.h1 : cur.daily;
+    if (mode === 'weekly') return cur.weekly && cur.weekly.length ? cur.weekly : cur.daily;
+    return cur.daily;
+  }
+  /** Modo efectivo (si faltan datos de un marco, se cae al diario). */
+  function effMode() {
+    const m = view().mode;
+    if (m === 'intra' && !cur.intraday.length) return 'daily';
+    if ((m === 'h1' || m === 'weekly') && !(cur[m] && cur[m].length)) return 'daily';
+    return m;
+  }
+  async function ensureFrame(mode) {
+    const M = MODES[mode];
+    if (!M || !M.interval || mode === 'intra' || !cur) return;
+    if (cur[mode] && cur[mode].length && Date.now() - (cur[mode + 'At'] || 0) < 10 * 60000) return;
+    const c = cur;
+    $('#anOhlc').textContent = `Cargando velas de ${M.label.toLowerCase()}…`;
+    try {
+      const j = await td('time_series', { symbol: c.sym.symbol, exchange: c.sym.exchange, interval: M.interval, outputsize: M.size, order: 'asc' }, c.demo ? DEMO : undefined);
+      c[mode] = parseSeries(j, M.intraday);
+      c[mode + 'At'] = Date.now();
+    } catch (e) {
+      A.toast(e.message);
+    }
   }
 
   function setChartData(resetRange) {
@@ -637,12 +823,13 @@
       if (!window.LightweightCharts) $('#anChart').innerHTML = '<div class="chart-empty">No se ha podido cargar la librería del gráfico. Comprueba tu conexión.</div>';
       return;
     }
-    const mode = view().mode;
-    const intra = mode === 'intra' && cur.intraday.length > 0;
-    const bars = intra ? cur.intraday : cur.daily;
+    const mode = effMode();
+    const intra = mode === 'intra';
+    const intraLike = mode === 'intra' || mode === 'h1';
+    const bars = barsFor(mode);
     const g = css('--good');
     const r = css('--bad');
-    chart.applyOptions({ timeScale: { timeVisible: intra, secondsVisible: false } });
+    chart.applyOptions({ timeScale: { timeVisible: intraLike, secondsVisible: false } });
     const p = cur.a.price;
     candle.applyOptions({ priceFormat: { type: 'price', precision: dec(p), minMove: dec(p) === 4 ? 0.0001 : 0.01 } });
     candle.setData(bars.map((b) => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c })));
@@ -650,7 +837,7 @@
     // Medias (diario) y VWAP (intradía)
     const show = view().show;
     const ser = (arr) => cur.daily.map((b, i) => (arr[i] != null ? { time: b.t, value: arr[i] } : { time: b.t })).filter((x) => x.value != null);
-    const daily = !intra;
+    const daily = mode === 'daily';
     const s = cur.a.series;
     lineS.sma20.setData(daily && show.avg ? ser(s.sma20) : []);
     lineS.sma50.setData(daily && show.avg ? ser(s.sma50) : []);
@@ -658,11 +845,10 @@
     lineS.vwap.setData(intra && show.avg ? vwapSeries(cur.intraday) : []);
     if (resetRange || chartMode !== mode) {
       const n = bars.length;
-      const want = intra ? Math.min(n, sessionsBars(cur.intraday, 2)) : Math.min(n, 130);
-      chart.timeScale().setVisibleLogicalRange({ from: n - want - 0.5, to: n + (intra ? 6 : 3) });
+      const want = intra ? Math.min(n, sessionsBars(cur.intraday, 2)) : Math.min(n, MODES[mode].visible || 130);
+      chart.timeScale().setVisibleLogicalRange({ from: n - want - 0.5, to: n + (intraLike ? 6 : 3) });
       chartMode = mode;
     }
-    $('#anModeIntra').disabled = !cur.intraday.length;
     lineSig = '';
     renderLines();
     renderLegend();
@@ -695,8 +881,8 @@
 
   function updateChartLive() {
     if (!chart || !cur) return;
-    const intra = view().mode === 'intra' && cur.intraday.length;
-    const b = intra ? cur.intraday[cur.intraday.length - 1] : cur.daily[cur.daily.length - 1];
+    const bs = barsFor(effMode());
+    const b = bs[bs.length - 1];
     if (!b) return;
     try {
       candle.update({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c });
@@ -711,8 +897,9 @@
     if (!chart || !cur) return;
     const a = cur.a;
     const show = view().show;
-    const intra = view().mode === 'intra' && cur.intraday.length;
-    // En el diario se omiten los niveles que solo tienen sentido dentro del día
+    const m = effMode();
+    const intra = m === 'intra' || m === 'h1';
+    // En el diario y el semanal se omiten los niveles que solo tienen sentido dentro del día
     const want = a.ladder.filter(
       (x) =>
         show[x.group] &&
@@ -757,23 +944,34 @@
         title = { 'Cierre anterior': 'Cierre ant.', 'Apertura de hoy': 'Apertura', 'Máximo del día': 'Máx. día', 'Mínimo del día': 'Mín. día', 'Máximo sesión anterior': 'Máx. ayer', 'Mínimo sesión anterior': 'Mín. ayer' }[x.label] || x.label;
         style = x.label === 'Cierre anterior' ? LS.solid : LS.dashed;
       } else if (x.group === 'avg') title = 'VWAP';
+      else if (x.group === 'drawn') {
+        color = DRAWN;
+        style = LS.dashed;
+        width = 2;
+        title = x.label === 'Tu línea' ? 'Mi línea' : x.label;
+      }
       priceLines.push(candle.createPriceLine({ price: x.price, color, lineWidth: width, lineStyle: style, axisLabelVisible: true, title }));
     }
   }
 
   function renderLegend() {
     const show = view().show;
-    const intra = view().mode === 'intra' && cur && cur.intraday.length;
+    const em = cur ? effMode() : 'daily';
+    const intra = em === 'intra';
     $('#anToggles').innerHTML = Object.entries(GROUPS)
       .map(([k, g]) => `<label><input type="checkbox" data-group="${k}" ${show[k] ? 'checked' : ''} /><span>${g.label}</span></label>`)
       .join('');
     $('#anLegend').innerHTML = show.avg
       ? intra
         ? '<span><i style="background:#d4a017"></i>VWAP de cada sesión</span>'
-        : '<span><i style="background:#2a78d6"></i>Media 20</span><span><i style="background:#eb6834"></i>Media 50</span><span><i style="background:#8b5cf6"></i>Media 200</span>'
+        : em === 'daily'
+          ? '<span><i style="background:#2a78d6"></i>Media 20</span><span><i style="background:#eb6834"></i>Media 50</span><span><i style="background:#8b5cf6"></i>Media 200</span>'
+          : '<span class="muted">Las medias se dibujan en el gráfico diario</span>'
       : '';
-    $('#anModeIntra').classList.toggle('active', view().mode === 'intra');
-    $('#anModeDaily').classList.toggle('active', view().mode === 'daily');
+    document.querySelectorAll('#anModes [data-mode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === em);
+      if (b.dataset.mode === 'intra') b.disabled = !(cur && cur.intraday.length);
+    });
   }
 
   function applyTheme() {
@@ -861,15 +1059,91 @@ Reglas:
   $('#anChips').addEventListener('change', (e) => {
     if (e.target.name === 'anSym') load(e.target.value);
   });
-  $('#anModeIntra').addEventListener('click', () => {
-    view().mode = 'intra';
+  $('#anModes').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (!b || b.disabled || !cur) return;
+    view().mode = b.dataset.mode;
     A.save();
+    await ensureFrame(b.dataset.mode);
     setChartData(true);
   });
-  $('#anModeDaily').addEventListener('click', () => {
-    view().mode = 'daily';
+  $('#anDrawBtn').addEventListener('click', () => setDrawing(!drawing));
+
+  // Mis líneas
+  $('#anLForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!cur || cur.demo) return;
+    const v = parseFloat(String(e.target.price.value).replace(',', '.'));
+    if (!(v > 0)) return;
+    setMyLines([...myLines(), { id: uid(), price: v, note: e.target.note.value.trim().slice(0, 40) }]);
+    e.target.reset();
+    refreshAfterEdit();
+  });
+  $('#anLList').addEventListener('click', (e) => {
+    const d = e.target.closest('[data-ldel]');
+    if (!d) return;
+    setMyLines(myLines().filter((x) => x.id !== d.dataset.ldel));
+    refreshAfterEdit();
+  });
+  $('#anLList').addEventListener('change', (e) => {
+    const id = e.target.dataset.lnote;
+    if (!id) return;
+    setMyLines(myLines().map((x) => (x.id === id ? { ...x, note: e.target.value.trim().slice(0, 40) } : x)));
+    refreshAfterEdit();
+  });
+
+  // Diario
+  $('#anJForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!cur || cur.demo) return;
+    const text = e.target.text.value.trim();
+    if (!text) return;
+    const price = parseFloat(String(e.target.price.value).replace(',', '.'));
+    S().journal = S().journal || {};
+    S().journal[cur.sym.key] = [{ id: uid(), at: Date.now(), kind: e.target.kind.value, text: text.slice(0, 2000), price: price > 0 ? price : cur.a.price }, ...journal()];
     A.save();
-    setChartData(true);
+    e.target.text.value = '';
+    renderJournal();
+    A.toast('Entrada guardada en el diario');
+  });
+  $('#anJList').addEventListener('click', (e) => {
+    const d = e.target.closest('[data-jdel]');
+    if (!d) return;
+    const list = journal().filter((x) => x.id !== d.dataset.jdel);
+    if (list.length) S().journal[cur.sym.key] = list;
+    else delete S().journal[cur.sym.key];
+    A.save();
+    renderJournal();
+  });
+
+  // Lista de seguimiento
+  $('#anWatchBtn').addEventListener('click', () => {
+    if (!cur || cur.demo) return;
+    const w = watchList();
+    const k = cur.sym.key;
+    const i = w.indexOf(k);
+    if (i >= 0) w.splice(i, 1);
+    else w.push(k);
+    A.save();
+    renderChips(k);
+    renderWatch();
+    refreshWatch();
+    A.toast(i >= 0 ? `${k} ya no está en tu lista de seguimiento` : `${k} añadido a tu lista de seguimiento`);
+  });
+  $('#anWatch').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-wdel]');
+    if (del) {
+      e.stopPropagation();
+      const w = watchList();
+      const i = w.indexOf(del.dataset.wdel);
+      if (i >= 0) w.splice(i, 1);
+      A.save();
+      renderWatch();
+      renderChips(cur && cur.sym.key);
+      return;
+    }
+    const row = e.target.closest('[data-wload]');
+    if (row) load(row.dataset.wload);
   });
   $('#anToggles').addEventListener('change', (e) => {
     const g = e.target.dataset.group;
@@ -974,6 +1248,7 @@ Reglas:
         if (t) load(t);
         else $('#anMsg').innerHTML = '<div class="card muted">Escribe un ticker arriba para ver sus zonas en directo (por ejemplo, AFRM, NVDA o SAN.MC).</div>';
       }
+      refreshWatch();
       if (!liveTimer) liveTimer = setInterval(liveTick, 2000);
     },
     hide() {
