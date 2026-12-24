@@ -796,3 +796,20 @@ table.piv tr.piv-now td:last-child { border-radius: 0 6px 6px 0; }
 }
 .an-seg button { white-space: nowrap; }
 .rt-controls .an-seg { overflow-x: auto; max-width: 100%; }
+
+/* Importar de Revolut */
+.rev-dialog { width: min(820px, 96vw); }
+.rev-steps { padding-left: 20px; line-height: 1.75; margin: 4px 0 16px; }
+.rev-pick { display: inline-flex; }
+.rev-mode { border: 0; padding: 0; margin: 0 0 10px; display: grid; gap: 8px; }
+.rev-mode label, .rev-adj { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-size: 14px; }
+.rev-mode label:has(input:checked) { border-color: var(--series-1); background: color-mix(in srgb, var(--series-1) 7%, transparent); }
+.rev-adj { margin-bottom: 10px; }
+.rev-kpis { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 8px; }
+.rev-kpis > div { display: flex; flex-direction: column; padding: 8px 14px; border-radius: 10px; background: var(--surface-2); min-width: 86px; }
+.rev-kpis b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.rev-kpis span { font-size: 12px; color: var(--text-secondary); }
+.rev-danger { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.rev-warn { font-size: 13px; padding: 8px 10px 8px 26px; border-radius: 8px; background: color-mix(in srgb, var(--warning) 16%, transparent); margin: 8px 0; }
+.rev-table { max-height: 320px; overflow-y: auto; margin-top: 8px; }
+.rev-table tr.rev-dup td { opacity: 0.45; }

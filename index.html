@@ -12,7 +12,7 @@
     body.locked { margin: 0; background: #0d0d0d; color: #f0efec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
     body.locked .lock { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   </style>
-  <link rel="stylesheet" href="css/styles.css?v=202612241700" />
+  <link rel="stylesheet" href="css/styles.css?v=202612241720" />
   <script>
     // Aplicar tema guardado antes de pintar para evitar parpadeo
     try { const t = localStorage.getItem('gfinanzas.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -298,6 +298,7 @@
           <select id="opYearFilter"><option value="">Todos los años</option></select>
           <span class="spacer"></span>
           <span class="muted small" id="opCount"></span>
+          <button class="btn sm" type="button" data-revolut>Importar de Revolut</button>
         </div>
         <div class="table-wrap">
           <table class="data" id="opsTable"></table>
@@ -570,6 +571,7 @@
           <div class="row-gap">
             <button class="btn" id="exportCsv">Exportar operaciones (CSV)</button>
             <label class="btn">Importar operaciones (CSV)…<input type="file" id="importCsv" accept=".csv,text/csv" hidden /></label>
+            <button class="btn" type="button" data-revolut>Importar de Revolut…</button>
           </div>
           <p class="muted small">CSV: columnas <code>fecha;tipo;valor;nombre;cantidad;precio;comision;moneda;notas</code> (tipo = compra, venta o dividendo; en dividendos, precio = importe bruto y comisión = retención).</p>
         </div>
@@ -772,6 +774,41 @@
     </form>
   </dialog>
 
+  <!-- DIÁLOGO DE IMPORTACIÓN DESDE REVOLUT -->
+  <dialog id="revDialog" class="rev-dialog">
+    <div class="dlg-form">
+      <div class="dlg-head">
+        <h2>Importar de Revolut</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar">✕</button>
+      </div>
+      <div id="revStep1">
+        <ol class="rev-steps">
+          <li>En la app de Revolut, abre <strong>Invest</strong> (menú de abajo) → <strong>Más (…)</strong> → <strong>Documentos</strong> → <strong>Stocks</strong>.</li>
+          <li>Elige <strong>Account statement</strong> (no el de pérdidas y ganancias).</li>
+          <li>Periodo: <strong>desde el principio</strong> (All time). Formato: <strong>CSV</strong>.</li>
+          <li>Guarda el archivo (en el iPhone, «Guardar en Archivos» o mándatelo por AirDrop al Mac) y elígelo aquí.</li>
+        </ol>
+        <label class="btn primary rev-pick">Elegir archivo CSV…<input type="file" id="revFile" accept=".csv,text/csv,text/plain" hidden /></label>
+        <p class="neg small" id="revErr" role="alert"></p>
+        <p class="muted small">El archivo se lee solo en este navegador: no se envía a ningún sitio.</p>
+      </div>
+      <div id="revStep2" class="hidden">
+        <fieldset class="rev-mode">
+          <label><input type="radio" name="revMode" value="add" checked /> <span><strong>Añadir las nuevas</strong> a mis operaciones (no duplica las que ya tengo)</span></label>
+          <label><input type="radio" name="revMode" value="replace" /> <span><strong>Sustituir todas</strong> mis operaciones por las de Revolut (si las apunté a mano y tienen errores)</span></label>
+        </fieldset>
+        <label class="rev-adj hidden" id="revAdjRow"><input type="checkbox" id="revClearAdj" checked /> Quitar el ajuste manual de la ganancia realizada (con los datos de Revolut ya no debería hacer falta)</label>
+        <div id="revSummary"></div>
+      </div>
+      <div class="dlg-foot">
+        <button type="button" class="btn" id="revBack">Elegir otro archivo</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="button" class="btn primary" id="revGo" disabled>Importar</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- DIÁLOGO DE CORRECCIÓN DE LA GANANCIA REALIZADA -->
   <dialog id="realDialog">
     <form id="realForm" method="dialog" class="dlg-form">
@@ -800,8 +837,9 @@
   <script src="js/calc.js?v=202612182130"></script>
   <script src="js/wealth.js?v=202612182130"></script>
   <script src="js/vault.js?v=202612182130"></script>
-  <script src="js/app.js?v=202612241700"></script>
+  <script src="js/app.js?v=202612241720"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.3.0/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="js/revolut.js?v=202612241720"></script>
   <script src="js/history.js?v=202612241700"></script>
   <script src="js/perf.js?v=202612241700"></script>
   <script src="js/returns.js?v=202612241700"></script>

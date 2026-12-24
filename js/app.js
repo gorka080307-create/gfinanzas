@@ -2916,6 +2916,7 @@ Termina con una línea en cursiva recordando que es un resumen automático, que 
     today: () => today(),
     symbolFor: (t) => ((state.settings.symbols || {})[t] || t),
     rerender: () => render(),
+    uid: () => uid(),
     tickers: () => (pf ? chartTickers() : { open: [], past: [] }),
     position(t) {
       if (!val || !t) return null;

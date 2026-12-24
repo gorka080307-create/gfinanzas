@@ -8,6 +8,7 @@ Aplicación web personal para llevar el control de mi dinero: saldo de mis cuent
 - **Cuentas**: banco, efectivo, ahorro, bróker… con su saldo. «Ajustar saldo» pone el saldo exacto que tienes ahora y «Editar» cambia el nombre o el tipo.
 - **Registrar operaciones**: compras, ventas y dividendos, con fecha, número de acciones, precio y comisión.
 - **Cartera**: acciones que tienes de cada valor, precio medio (con comisiones incluidas), capital invertido y, al escribir el precio actual, ganancia o pérdida latente y peso de cada valor.
+- **Importar de Revolut** (*Operaciones → Importar de Revolut*): lee el *Account statement* de Stocks en CSV (Invest → Más → Documentos → Stocks → Account statement) y crea las compras, ventas, dividendos y splits con su moneda, acciones fraccionadas y comisión. Puede añadir solo las nuevas (sin duplicar) o sustituir todas tus operaciones. El archivo se lee solo en el navegador.
 - **Ventas**: ganancia o pérdida de cada venta calculada con el método **FIFO** (el que usa Hacienda), con la comisión de compra sumada al coste y la de venta restada del ingreso. Si el total no cuadra, puedes editar cualquier operación en *Operaciones* o corregir la cifra con el botón «Corregir» de *Ganancia realizada* (se guarda como un ajuste manual).
 - **Calculadora de venta**: simula cuánto ganarías vendiendo ahora a un precio, sin guardar nada. Al apuntar una venta también ves el resultado antes de guardarla.
 - **Gráficos**: evolución del capital invertido, distribución de la cartera, ganancia latente por valor, resultados por año y ganancia realizada acumulada.
@@ -63,6 +64,7 @@ js/wealth.js    cuentas, gastos, ingresos y patrimonio
 js/calc.js      cálculos (FIFO, posiciones, fiscalidad); sin dependencias
 js/app.js       lógica de la interfaz y gráficos (Chart.js desde CDN)
 js/levels.js    cálculo de soportes, resistencias, pivotes e indicadores; sin dependencias
+js/revolut.js   importación del extracto de Revolut (CSV)
 js/history.js   cliente de Twelve Data compartido (cola de 8 consultas por minuto, caché en memoria)
 js/perf.js      cálculo de rentabilidad (TWR, TIR, cartera sombra en un índice); sin dependencias
 js/returns.js   pestaña Rentabilidad
